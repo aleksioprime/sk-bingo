@@ -416,3 +416,83 @@ def test_join_codes(login, monkeypatch):
         assert [r["code"] for r in history] == [other, code]
         assert history[1]["ended"] and history[1]["state"] == "closed" and history[1]["n"] == 1
         assert history[0]["state"] == "open" and not history[0]["ended"]
+
+
+def test_delete_completed_run(login):
+    with TestClient(app) as c:
+        admin = login(c)
+        moderator = login(c, "moderator")
+
+        def organizer():
+            credentials = {"login": uuid4().hex, "password": uuid4().hex}
+            c.post("/api/users", headers=admin, json=credentials).raise_for_status()
+            return login(c, credentials["login"], credentials["password"])
+
+        author, other = organizer(), organizer()
+        slug = (
+            c.post("/api/admin", headers=author, json={"content": sample_content()})
+            .raise_for_status()
+            .json()["code"]
+        )
+        first, second = [launch(c, author, slug) for _ in range(2)]
+        code = first["code"]
+        public = "/api/events/" + code
+        path = "/api/runs/" + code
+        delete = path + "/delete"
+        confirm = {"confirm_join_code": first["join_code"], "expected_n": 10}
+
+        def history():
+            return (
+                c.get("/api/admin", headers=author).raise_for_status().json()["events"][0]["runs"]
+            )
+
+        for i in range(10):
+            c.post(
+                public + "/vote",
+                json={
+                    "token": uuid4().hex,
+                    "answers": [0] * 16,
+                    "phrase": "тест" if i % 2 else "на проверку",
+                },
+            ).raise_for_status()
+        assert c.get(public + "/stats").json()["tags"] == {"тест": 5}
+        assert c.get("/api/admin/" + code + "/queue", headers=author).json() == [
+            {"phrase": "на проверку", "amount": 5}
+        ]
+        assert c.post(delete, headers=admin, json=confirm).status_code == 409
+        c.post(path, headers=author, json={"end": True}).raise_for_status()
+        before = history()
+        assert c.post(delete, json=confirm).status_code == 401
+        for denied in [moderator, other]:
+            assert c.post(delete, headers=denied, json=confirm).status_code == 403
+        assert (
+            c.post(
+                delete, headers={**author, "sec-fetch-site": "cross-site"}, json=confirm
+            ).status_code
+            == 403
+        )
+        assert c.post(delete, headers=author, json={}).status_code == 422
+        for mismatch in [{"confirm_join_code": second["join_code"]}, {"expected_n": 0}]:
+            assert c.post(delete, headers=author, json=confirm | mismatch).status_code == 409
+        assert history() == before
+        assert c.get(public + "/stats").json()["n"] == 10
+        c.post(delete, headers=author, json=confirm).raise_for_status()
+        assert c.post(delete, headers=author, json=confirm).status_code == 403
+        assert history() == [r for r in before if r["code"] == second["code"]]
+        for suffix in ["", "/stats"]:
+            assert c.get(public + suffix).status_code == 404
+        assert c.post("/api/join", json={"join_code": first["join_code"]}).status_code == 404
+        assert c.get("/api/admin/" + code + "/queue", headers=admin).status_code == 403
+        assert c.get("/api/admin/" + slug + "/content", headers=author).is_success
+        assert c.post("/api/join", json={"join_code": second["join_code"]}).json() == {
+            "code": second["code"]
+        }
+        second_path = "/api/runs/" + second["code"]
+        c.post(second_path, headers=author, json={"end": True}).raise_for_status()
+        c.post(
+            second_path + "/delete",
+            headers=admin,
+            json={"confirm_join_code": second["join_code"], "expected_n": 0},
+        ).raise_for_status()
+        assert history() == []
+        assert launch(c, author, slug)["code"] != code

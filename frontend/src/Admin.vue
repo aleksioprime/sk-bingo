@@ -113,6 +113,16 @@ async function save(row: EventInfo, makeCurrent?: boolean) {
       ? "Текущее бинго · " + row.title
       : "Настройки сохранены";
 }
+function deleted(template: EventInfo, runCode: string) {
+  template.runs = template.runs.filter((run) => run.code !== runCode);
+  if (session === runCode) {
+    history.replaceState(
+      null,
+      "",
+      "/admin?event=" + template.code + "#history",
+    );
+  }
+}
 function windowTop() {
   window.scrollTo(0, 0);
 }
@@ -251,6 +261,7 @@ update();
         :manager="manager"
         :selected="session"
         @refresh="update()"
+        @deleted="deleted(e, $event)"
       /></fieldset
   ></template>
   <p role="alert" class="warn">{{ error }}</p>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, watch, computed } from "vue";
+import { ref, watch, computed, nextTick } from "vue";
 import { request, type BingoRun } from "./common";
 const props = defineProps<{
   runs: BingoRun[];
   manager: boolean;
   selected: string;
 }>();
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; deleted: [code: string] }>();
 type Entry = { phrase: string; amount: number };
 const selected = ref(props.selected);
 const active = computed(
@@ -18,6 +18,9 @@ const active = computed(
 const error = ref(""),
   busy = ref(false);
 const queue = ref<Entry[]>([]);
+const dialog = ref<HTMLDialogElement>();
+const pending = ref<BingoRun>();
+const notice = ref("");
 const time = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "short",
   timeStyle: "medium",
@@ -65,6 +68,32 @@ async function end(r: BingoRun) {
   )
     await change("/api/runs/" + r.code, { end: true });
 }
+async function askDelete(run: BingoRun) {
+  if (busy.value) return;
+  notice.value = error.value = "";
+  pending.value = run;
+  await nextTick();
+  dialog.value?.showModal();
+}
+async function deleteRun() {
+  const run = pending.value;
+  if (!run || busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await request("/api/runs/" + run.code + "/delete", {
+      confirm_join_code: run.join_code,
+      expected_n: run.n,
+    });
+    notice.value = "Сессия " + run.join_code + " и её результаты удалены.";
+    emit("deleted", run.code);
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+    dialog.value?.close();
+  }
+}
 </script>
 <template>
   <section id="history">
@@ -79,6 +108,7 @@ async function end(r: BingoRun) {
         Обновить сессии
       </button>
     </div>
+    <p v-if="notice" role="status" class="status">{{ notice }}</p>
     <p v-if="!runs.length" class="muted">
       Сессий пока нет. При запуске появятся код, QR-код и ссылка для участников.
     </p>
@@ -147,6 +177,13 @@ async function end(r: BingoRun) {
           >
             Завершить сессию
           </button>
+          <button
+            v-else-if="active.state === 'closed' || active.state === 'archived'"
+            class="finish"
+            @click="askDelete(active)"
+          >
+            Удалить сессию
+          </button>
         </div>
       </div>
       <h3>Фразы на проверке · {{ queue.length }}</h3>
@@ -169,6 +206,37 @@ async function end(r: BingoRun) {
       </div>
     </fieldset>
     <p v-if="error" role="alert" class="warn">{{ error }}</p>
+    <dialog
+      ref="dialog"
+      aria-labelledby="delete-title"
+      aria-describedby="delete-details"
+      @cancel="busy && $event.preventDefault()"
+      @close="pending = undefined"
+    >
+      <template v-if="pending">
+        <h3 id="delete-title">Удалить сессию {{ pending.join_code }}?</h3>
+        <div id="delete-details">
+          <p>
+            <b>{{ pending.title }}</b>
+          </p>
+          <p>
+            Начало · {{ date(pending.started) }}<br />Анкет · {{ pending.n }}
+          </p>
+          <p>
+            Сессия, результаты и все фразы облака будут удалены без возможности
+            восстановления. Шаблон и другие сессии сохранятся.
+          </p>
+        </div>
+        <div class="line bottom">
+          <button autofocus :disabled="busy" @click="dialog?.close()">
+            Отмена
+          </button>
+          <button class="primary remove" :disabled="busy" @click="deleteRun">
+            {{ busy ? "Удаляем…" : "Удалить навсегда" }}
+          </button>
+        </div>
+      </template>
+    </dialog>
   </section>
 </template>
 <style scoped>
@@ -196,5 +264,25 @@ section {
 }
 .finish {
   color: #982048;
+}
+dialog {
+  color: inherit;
+  border: none;
+  border-radius: 22px;
+  padding: clamp(18px, 4vw, 32px);
+  width: min(460px, 92vw);
+  max-width: 92vw;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #28174199;
+}
+.remove {
+  --c: #a61940;
+}
+@media (max-width: 440px) {
+  dialog button {
+    width: 100%;
+  }
 }
 </style>

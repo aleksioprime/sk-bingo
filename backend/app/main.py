@@ -117,6 +117,11 @@ class RunSettings(Input):
     published: bool | None = None
 
 
+class DeleteRun(Input):
+    confirm_join_code: str = Field(pattern=r"^[0-9]{6}$")
+    expected_n: StrictInt = Field(ge=0)
+
+
 class Vote(Input):
     revision: int = Field(default=1, ge=1)
     token: UUID
@@ -382,6 +387,31 @@ async def update_run(code: str, data: RunSettings):
                 {"code": code, "published": data.published, "finish": data.end},
             )
         )
+    return {"ok": True}
+
+
+@api.post("/runs/{code}/delete", dependencies=[Depends(owner)])
+async def delete_run(code: str, data: DeleteRun):
+    async with engine.begin() as conn:
+        params = {"code": code}
+        run = require(
+            (
+                await conn.execute(
+                    text("""SELECT state,join_code,n FROM events
+                WHERE code=:code AND template_code IS NOT NULL FOR UPDATE"""),
+                    params,
+                )
+            ).first()
+        )
+        if run.state not in ("closed", "archived"):
+            raise HTTPException(409, "Сначала завершите сессию.")
+        if run.join_code != data.confirm_join_code or run.n != data.expected_n:
+            raise HTTPException(
+                409, "Данные сессии изменились. Обновите историю и повторите удаление."
+            )
+        await conn.execute(text("DELETE FROM submissions WHERE event=:code"), params)
+        await conn.execute(text("DELETE FROM phrases WHERE event=:code"), params)
+        await conn.execute(text("DELETE FROM events WHERE code=:code"), params)
     return {"ok": True}
 
 
