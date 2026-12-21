@@ -515,3 +515,57 @@ def test_launch_retry_and_stale_tabs(login):
         extra = c.post(path, json=second, headers=auth).raise_for_status().json()
         assert extra["join_code"] != run["join_code"]
         assert c.get("/api/events/" + run["code"]).is_success
+
+
+def test_profiles_and_transfer(login):
+    with TestClient(app) as c:
+        admin = login(c)
+        slug = "class-" + uuid4().hex[:8]
+        credentials = {"login": slug + "@example.org", "password": uuid4().hex}
+        uid = (
+            c.post("/api/users", headers=admin, json=credentials | {"display_name": "Организатор"})
+            .raise_for_status()
+            .json()["id"]
+        )
+        org = login(c, credentials["login"].upper(), credentials["password"])
+        assert c.get("/api/me", headers=org).json()["display_name"] == "Организатор"
+        c.post(
+            "/api/admin", json={"code": slug, "content": sample_content()}, headers=admin
+        ).raise_for_status()
+        path = "/api/admin/" + slug
+        assert c.get(path + "/content", headers=org).status_code == 403
+        body = {"owner": credentials["login"], "expected_owner": "admin"}
+        assert c.post(path + "/owner", headers=org, json=body).status_code == 403
+        assert (
+            c.post(path + "/owner", headers=admin, json=body | {"owner": "moderator"}).status_code
+            == 422
+        )
+        c.post(path + "/owner", headers=admin, json=body).raise_for_status()
+        assert c.post(path + "/owner", headers=admin, json=body).status_code == 409
+        assert c.get(path + "/content", headers=org).is_success
+        assert c.get("/api/users", headers=org).status_code == 403
+        launch(c, org, slug)
+        assert (
+            c.post(
+                path + "/owner",
+                headers=admin,
+                json={"owner": "admin", "expected_owner": credentials["login"]},
+            ).status_code
+            == 409
+        )
+        update = {"is_active": True, "is_admin": False, "login": "admin", "password": uuid4().hex}
+        assert c.post(f"/api/users/{uid}", headers=admin, json=update).status_code == 409
+        assert c.get("/api/me", headers=org).is_success
+        password = {
+            "previous": credentials["password"],
+            "password": uuid4().hex,
+            "display_name": "Новое имя",
+        }
+        assert (
+            c.post("/api/password", headers=org, json=password | {"login": "another"}).status_code
+            == 403
+        )
+        c.post("/api/password", headers=org, json=password).raise_for_status()
+        assert c.get("/api/me", headers=org).status_code == 401
+        renewed = login(c, credentials["login"], password["password"])
+        assert c.get("/api/me", headers=renewed).json()["display_name"] == "Новое имя"

@@ -7,13 +7,16 @@ const users = ref<User[]>([]),
   busy = ref(false),
   error = ref(""),
   notice = ref(""),
-  password = ref("");
+  password = ref(""),
+  convert = ref(false);
 function edit(user?: User) {
+  convert.value = false;
   editing.value = user
     ? { ...user }
     : {
         id: 0,
         login: "",
+        display_name: "",
         is_active: true,
         is_admin: false,
         moderator_for: null,
@@ -31,14 +34,17 @@ async function load(save = false) {
     if (save && row) {
       const auth = {
         password: password.value || undefined,
+        login: row.login,
+        display_name: row.display_name,
         is_admin: row.is_admin,
       };
       if (row.id)
         await request("/api/users/" + row.id, {
           ...auth,
           is_active: row.is_active,
+          make_organizer: convert.value,
         });
-      else await request("/api/users", { ...auth, login: row.login });
+      else await request("/api/users", auth);
       notice.value =
         (row.id ? "Изменения сохранены · " : "Пользователь создан · ") +
         row.login;
@@ -68,18 +74,28 @@ load();
         >Логин<input
           required
           v-model.trim="editing.login"
-          :disabled="!!editing.id"
+          maxlength="40"
+          minlength="3"
           autocapitalize="none"
           autocomplete="off"
-          pattern="[a-zA-Z0-9._\-]{3,40}"
-          title="От 3 до 40 знаков. Латинские буквы, цифры, точка, дефис или подчёркивание"
+          title="Укажите почту или логин от 3 до 40 знаков"
       /></label>
+      <label
+        >Имя и фамилия<input
+          v-model.trim="editing.display_name"
+          maxlength="100"
+          autocomplete="off"
+      /></label>
+      <label v-if="editing.moderator_for"
+        ><input type="checkbox" v-model="convert" /> Перевести модератора в
+        организаторы с новым паролем</label
+      >
       <label
         >{{ editing.id ? "Новый пароль" : "Пароль"
         }}<input
           type="password"
           v-model="password"
-          :required="!editing.id"
+          :required="!editing.id || convert"
           minlength="12"
           maxlength="256"
           autocomplete="new-password"
@@ -124,7 +140,12 @@ load();
   <p v-if="error" role="alert" class="warn">{{ error }}</p>
   <div v-for="user in users" :key="user.id" class="box line">
     <div>
-      <strong>{{ user.login }}</strong> {{ user.id === me.id ? "· Вы" : "" }}
+      <strong>{{ user.display_name || user.login }}</strong><span
+        v-if="user.display_name"
+      >
+        · {{ user.login }}</span
+      >
+      {{ user.id === me.id ? "· Вы" : "" }}
       <p>
         {{
           user.is_admin

@@ -2,9 +2,10 @@
 import { ref } from "vue";
 import { request, type User } from "./common";
 import Join from "./Join.vue";
-const props = defineProps<{ profile?: boolean; join?: boolean }>();
+const props = defineProps<{ profile?: boolean; user?: User; join?: boolean }>();
 const emit = defineEmits<{ signed: [user: User] }>();
-const login = ref(""),
+const login = ref(props.user?.login ?? ""),
+  name = ref(props.user?.display_name ?? ""),
   password = ref(""),
   previous = ref(""),
   error = ref(""),
@@ -16,6 +17,8 @@ async function submit() {
     if (props.profile) {
       await request("/api/password", {
         previous: previous.value,
+        login: props.user?.is_admin ? login.value : undefined,
+        display_name: name.value,
         password: password.value,
       });
       location.replace("/login?changed");
@@ -57,6 +60,23 @@ const changed = new URLSearchParams(location.search).has("changed");
       <p v-if="changed && !profile" role="status">
         Пароль изменён. Войдите с новым паролем.
       </p>
+      <template v-if="profile">
+        <label
+          >Имя и фамилия<input
+            v-model.trim="name"
+            maxlength="100"
+            autocomplete="name"
+        /></label>
+        <label
+          >Логин<input
+            v-model.trim="login"
+            :readonly="!user?.is_admin"
+            autocomplete="username"
+            required
+            maxlength="40"
+            autocapitalize="none"
+        /></label>
+      </template>
       <label v-if="profile"
         >Текущий пароль<input
           required

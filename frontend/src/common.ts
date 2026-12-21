@@ -61,6 +61,7 @@ export interface Content {
   state: string;
 }
 export interface User {
+  display_name: string;
   id: number;
   login: string;
   is_admin: boolean;

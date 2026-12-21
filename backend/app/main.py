@@ -15,7 +15,18 @@ from pydantic import (
 )
 from sqlalchemy import text
 
-from app.auth import Organizer, User, engine, manager, owner, permitted, router, template_owner
+from app.auth import (
+    Login,
+    Organizer,
+    User,
+    administrator,
+    engine,
+    manager,
+    owner,
+    permitted,
+    router,
+    template_owner,
+)
 from app.content import Content, Input, Labels
 from app.exchange import decode_event, export_event
 from app.live import invalidate, stream
@@ -490,6 +501,61 @@ async def events(user: User):
 @api.post("/admin")
 async def add(data: NewEvent, user: Organizer):
     return await create(data.code, data.content, data.listed, user.id)
+
+
+class Transfer(Input):
+    owner: Login
+    expected_owner: Login
+
+
+@api.post("/admin/{code}/owner", dependencies=[Depends(administrator)])
+async def transfer(code: str, data: Transfer, user: User):
+    async with engine.begin() as conn:
+        current = require(
+            await conn.scalar(
+                text("""
+            SELECT owner_id FROM templates WHERE code=:code FOR UPDATE
+        """),
+                {"code": code},
+            )
+        )
+        if not await conn.scalar(
+            text("""
+            SELECT 1 FROM users WHERE id=:uid AND is_admin AND is_active FOR SHARE
+        """),
+            {"uid": user.id},
+        ):
+            raise HTTPException(403, "Нужен доступ администратора")
+        if not await conn.scalar(
+            text("""
+            SELECT 1 FROM users WHERE id=:uid AND login=:login FOR SHARE
+        """),
+            {"uid": current, "login": data.expected_owner},
+        ):
+            raise HTTPException(409, "Владелец изменился. Обновите страницу.")
+        target = await conn.scalar(
+            text("""
+            SELECT id FROM users WHERE login=:login AND is_active AND moderator_for IS NULL FOR SHARE
+        """),
+            {"login": data.owner},
+        )
+        if not target:
+            raise HTTPException(422, "Выберите действующего организатора")
+        if await conn.scalar(
+            text("SELECT 1 FROM events WHERE template_code=:code LIMIT 1"), {"code": code}
+        ):
+            raise HTTPException(409, "Передавать можно только шаблоны без истории сессий")
+        await conn.execute(
+            text("UPDATE templates SET owner_id=:uid WHERE code=:code"),
+            {"uid": target, "code": code},
+        )
+        await conn.execute(
+            text("""
+            UPDATE users SET selected=NULL WHERE selected=:code AND id=:uid AND NOT is_admin AND id<>:target
+        """),
+            {"code": code, "uid": current, "target": target},
+        )
+    return {"ok": True}
 
 
 @api.post("/admin/{code}", dependencies=[Depends(template_owner)])

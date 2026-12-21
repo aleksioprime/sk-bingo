@@ -120,7 +120,9 @@ if (restricted) {
         <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
         <a v-if="!admin" href="/admin">Управление</a>
         <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
-        <a href="/profile" title="Сменить пароль">{{ user.login }}</a>
+        <a href="/profile" title="Сменить пароль">{{
+          user.display_name || user.login
+        }}</a>
         <button class="small" @click="logout">Выйти</button>
       </nav>
       <span
@@ -151,7 +153,7 @@ if (restricted) {
     </section>
     <p v-else-if="checking || (loginPage && user)">Проверяем вход…</p>
     <Account v-else-if="restricted && !user" :join="catalog" @signed="signed" />
-    <Account v-else-if="profile" profile />
+    <Account v-else-if="profile" profile :user="user" />
     <Users v-else-if="users && user?.is_admin" :me="user" />
     <p v-else-if="users">Нужен доступ администратора</p>
     <Catalog v-else-if="catalog && !user?.moderator_for" />

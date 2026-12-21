@@ -113,6 +113,24 @@ async function save(row: EventInfo, makeCurrent?: boolean) {
       ? "Текущее бинго · " + row.title
       : "Настройки сохранены";
 }
+async function transfer(e: EventInfo) {
+  const next = prompt(
+    "Введите логин нового владельца шаблона «" + e.title + "»",
+  )
+    ?.trim()
+    .toLowerCase();
+  if (
+    !next ||
+    next === e.owner ||
+    !confirm("Передать шаблон «" + e.title + "» пользователю " + next + "?")
+  )
+    return;
+  await update("/" + e.code + "/owner", {
+    owner: next,
+    expected_owner: e.owner,
+  });
+  if (!error.value) notice.value = "Новый владелец · " + next;
+}
 function deleted(template: EventInfo, runCode: string) {
   template.runs = template.runs.filter((run) => run.code !== runCode);
   if (session === runCode) {
@@ -205,7 +223,12 @@ update();
           :code="e.code"
           :active="e.runs.filter((r) => r.state === 'open').length"
         />
-        <p v-if="user.is_admin">Организатор · {{ e.owner }}</p>
+        <p v-if="user.is_admin">
+          Организатор · {{ e.owner }}
+          <button v-if="!e.runs.length" class="small" @click="transfer(e)">
+            Передать шаблон
+          </button>
+        </p>
         <p v-if="e.current">
           <b>Текущее бинго</b> ·
           {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}

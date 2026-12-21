@@ -11,6 +11,7 @@ from argon2.exceptions import VerifyMismatchError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, StringConstraints
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.content import Input
@@ -24,10 +25,17 @@ dummy = hasher.hash(secrets.token_urlsafe(32))
 workers = asyncio.Semaphore(2)
 attempts = deque()
 cookie = "bingo_session"
-fields = "id,login,is_admin,is_active,moderator_for"
+fields = "id,login,is_admin,is_active,moderator_for,display_name"
 Login = Annotated[
-    str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[a-zA-Z0-9._-]{3,40}$")
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_lower=True,
+        max_length=40,
+        pattern=r"^(?:[a-zA-Z0-9._-]{3,40}|[a-zA-Z0-9._+-]+@[a-zA-Z0-9-]+(?:[.][a-zA-Z0-9-]+)+)$",
+    ),
 ]
+DisplayName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)]
 Password = Annotated[str, Field(min_length=12, max_length=256)]
 
 
@@ -37,18 +45,25 @@ class Credentials(Input):
 
 
 class NewUser(Input):
+    display_name: DisplayName = ""
     login: Login
     password: Password
     is_admin: bool = False
 
 
-class Change(Input):
+class Identity(Input):
+    login: Login | None = None
+    display_name: DisplayName | None = None
+
+
+class Change(Identity):
+    make_organizer: bool = False
     is_active: bool
     is_admin: bool
     password: Password | None = None
 
 
-class PasswordChange(Input):
+class PasswordChange(Identity):
     previous: str = Field(min_length=1, max_length=256)
     password: Password
 
@@ -200,8 +215,26 @@ async def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+async def update_identity(conn, uid, data: Identity):
+    if data.login is None and data.display_name is None:
+        return
+    try:
+        await conn.execute(
+            text("""
+            UPDATE users SET login=coalesce(:login,login),display_name=coalesce(:name,display_name)
+            WHERE id=:uid"""),
+            {"uid": uid, "login": data.login, "name": data.display_name},
+        )
+    except IntegrityError as exc:
+        if exc.orig.sqlstate == "23505":
+            raise HTTPException(409, "Этот логин занят") from exc
+        raise
+
+
 @router.post("/password")
 async def password(data: PasswordChange, user: User):
+    if data.login is not None and not user.is_admin:
+        raise HTTPException(403, "Логин меняет администратор")
     row = await verify(user.login, data.previous)
     hashed = await encode(data.password)
     async with engine.begin() as conn:
@@ -213,6 +246,7 @@ async def password(data: PasswordChange, user: User):
         )
         if not result.rowcount:
             raise HTTPException(409, "Войдите заново")
+        await update_identity(conn, user.id, data)
         await conn.execute(text("DELETE FROM sessions WHERE user_id=:id"), {"id": user.id})
     return {"ok": True}
 
@@ -232,9 +266,14 @@ async def add_user(data: NewUser):
     hashed = await encode(data.password)
     async with engine.begin() as conn:
         uid = await conn.scalar(
-            text("""INSERT INTO users(login,password_hash,is_admin)
-            VALUES(:login,:hash,:admin) ON CONFLICT DO NOTHING RETURNING id"""),
-            {"login": data.login, "hash": hashed, "admin": data.is_admin},
+            text("""INSERT INTO users(login,password_hash,is_admin,display_name)
+            VALUES(:login,:hash,:admin,:name) ON CONFLICT DO NOTHING RETURNING id"""),
+            {
+                "login": data.login,
+                "hash": hashed,
+                "admin": data.is_admin,
+                "name": data.display_name,
+            },
         )
         if not uid:
             raise HTTPException(409, "Этот логин занят")
@@ -245,6 +284,8 @@ async def add_user(data: NewUser):
 async def change_user(uid: int, data: Change, user: User):
     if uid == user.id:
         raise HTTPException(409, "Измените свой пароль через профиль. Менять свои права нельзя.")
+    if data.make_organizer and (not data.password or data.is_admin):
+        raise HTTPException(422, "Для перевода модератора в организаторы задайте новый пароль")
     hashed = await encode(data.password) if data.password else None
     async with engine.begin() as conn:
         await conn.execute(text("LOCK TABLE users IN SHARE ROW EXCLUSIVE MODE"))
@@ -254,11 +295,20 @@ async def change_user(uid: int, data: Change, user: User):
             raise HTTPException(403, "Нужен доступ администратора")
         result = await conn.execute(
             text("""UPDATE users SET is_active=:active,is_admin=:admin,
-            password_hash=coalesce(:hash,password_hash)
-            WHERE id=:uid AND (moderator_for IS NULL OR NOT :admin)"""),
-            {"active": data.is_active, "admin": data.is_admin, "hash": hashed, "uid": uid},
+            password_hash=coalesce(:hash,password_hash),
+            moderator_for=CASE WHEN :convert THEN NULL ELSE moderator_for END
+            WHERE id=:uid AND (moderator_for IS NULL OR NOT :admin)
+            AND (NOT :convert OR moderator_for IS NOT NULL)"""),
+            {
+                "active": data.is_active,
+                "admin": data.is_admin,
+                "hash": hashed,
+                "uid": uid,
+                "convert": data.make_organizer,
+            },
         )
         if not result.rowcount:
             raise HTTPException(404, "Проверьте пользователя и его роль")
+        await update_identity(conn, uid, data)
         await conn.execute(text("DELETE FROM sessions WHERE user_id=:uid"), {"uid": uid})
     return {"ok": True}
