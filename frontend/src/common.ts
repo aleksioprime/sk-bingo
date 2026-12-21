@@ -56,7 +56,7 @@ export interface Stats {
   tags: Record<string, number>;
   state: string;
 }
-export const code = globalThis.location?.pathname.split("/")[2] || "demo";
+export const code = globalThis.location?.pathname.split("/")[2] || "";
 export const home = "/e/" + encodeURIComponent(code);
 export const api = "/api/events/" + encodeURIComponent(code);
 export async function request<T>(

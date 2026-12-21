@@ -28,6 +28,7 @@ const initial = ref(""),
 const j = ref(0),
   k = ref(0),
   v = ref(0);
+const listed = ref(true);
 const copy = ref(props.hasVotes || !props.code),
   newCode = ref("");
 const index = computed(() => startOf(data.value!, j.value) + k.value);
@@ -214,7 +215,7 @@ async function save() {
     if (copy.value)
       await request(
         "/api/admin",
-        { code: newCode.value, content },
+        { code: newCode.value, content, listed: listed.value },
         props.accessKey,
       );
     else
@@ -577,6 +578,10 @@ if (props.imported) {
         <label v-if="code"
           ><input type="checkbox" :disabled="hasVotes" v-model="copy" />
           Сохранить как новое мероприятие</label
+        >
+        <label v-if="copy"
+          ><input type="checkbox" v-model="listed" /> Показывать на
+          главной</label
         >
         <input
           v-if="copy"

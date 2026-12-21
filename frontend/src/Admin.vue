@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import Editor from "./Editor.vue";
-const editing = ref<EventInfo>(),
+const editing = ref<Pick<EventInfo, "code" | "n">>(),
   notice = ref("");
 async function saved(nextCode: string) {
   code.value = nextCode;
@@ -22,7 +22,7 @@ function openImported(data: Content, replace: boolean) {
   imported.value = data;
   editing.value = replace
     ? list.value.find((e) => e.code === code.value)
-    : { code: "", n: 0, state: "open", published: true };
+    : { code: "", n: 0 };
   notice.value = "";
   error.value = "";
   windowTop();
@@ -44,15 +44,25 @@ async function exportJson(target: string) {
   }
 }
 
-type EventInfo = { code: string; state: string; published: boolean; n: number };
+type EventInfo = {
+  title: string;
+  current: boolean;
+  pinned: boolean;
+  listed: boolean;
+  code: string;
+  state: string;
+  published: boolean;
+  n: number;
+};
 type Entry = { phrase: string; amount: number };
 const key = ref(""),
   role = ref(""),
   error = ref(""),
-  code = ref(new URLSearchParams(location.search).get("event") || "demo");
+  code = ref(new URLSearchParams(location.search).get("event") || "");
 const list = ref<EventInfo[]>([]),
   queue = ref<Entry[]>([]),
   newCode = ref(""),
+  newListed = ref(true),
   busy = ref(false);
 async function update(path?: string, body?: object) {
   if (busy.value) return;
@@ -65,6 +75,7 @@ async function update(path?: string, body?: object) {
     if (path === "/") {
       code.value = newCode.value;
       newCode.value = "";
+      newListed.value = true;
     }
     const data = await request<{ role: string; events: EventInfo[] }>(
       "/api/admin",
@@ -88,8 +99,17 @@ async function update(path?: string, body?: object) {
     busy.value = false;
   }
 }
-function save(row: EventInfo) {
-  update("/" + row.code, { state: row.state, published: row.published });
+async function save(row: EventInfo, makeCurrent?: boolean) {
+  await update("/" + row.code, {
+    state: row.state,
+    published: row.published,
+    listed: row.listed,
+    make_current: makeCurrent,
+  });
+  if (!error.value)
+    notice.value = makeCurrent
+      ? "Текущее бинго · " + row.title
+      : "Настройки сохранены";
 }
 function windowTop() {
   window.scrollTo(0, 0);
@@ -134,7 +154,7 @@ function logout() {
         class="primary bottom"
         v-if="role === 'admin'"
         @click="
-          editing = { code: '', n: 0, state: 'open', published: true };
+          editing = { code: '', n: 0 };
           notice = '';
           error = '';
           windowTop();
@@ -150,17 +170,22 @@ function logout() {
         @import="openImported"
       />
       <form
-        v-if="role === 'admin'"
+        v-if="role === 'admin' && list.some((e) => e.code === 'demo')"
         class="box"
-        @submit.prevent="update('/', { code: newCode })"
+        @submit.prevent="update('/', { code: newCode, listed: newListed })"
       >
         <label
           >Код нового мероприятия<input
             required
             pattern="[a-z0-9][a-z0-9\-]{2,39}"
             placeholder="От 3 до 40 символов, a-z, 0-9 и дефис"
-            v-model="newCode" /></label
-        ><button class="primary">Создать по шаблону репетиции</button>
+            v-model="newCode"
+        /></label>
+        <label
+          ><input type="checkbox" v-model="newListed" /> Показывать на
+          главной</label
+        >
+        <button class="primary">Создать по шаблону репетиции</button>
       </form>
       <label
         >Мероприятие
@@ -172,7 +197,13 @@ function logout() {
           "
         >
           <option v-for="e in list" :key="e.code" :value="e.code">
-            {{ e.code }} · {{ e.n }} анкет
+            {{
+              e.current
+                ? "Текущее · "
+                : e.state === "archived"
+                  ? "Архив · "
+                  : ""
+            }}{{ e.title }} · {{ e.code }} · {{ e.n }} анкет
           </option>
         </select></label
       >
@@ -181,6 +212,11 @@ function logout() {
         :key="e.code"
         class="box"
       >
+        <h3>{{ e.title }}</h3>
+        <p v-if="e.current">
+          <b>Текущее бинго</b> ·
+          {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}
+        </p>
         <div class="line">
           <a :href="'/e/' + e.code" target="_blank">Бинго участника</a
           ><a :href="'/e/' + e.code + '/screen'" target="_blank">Проектор</a
@@ -214,7 +250,24 @@ function logout() {
           <label
             ><input type="checkbox" v-model="e.published" /> Показывать итоги и
             облако</label
-          ><button class="primary" @click="save(e)">Сохранить</button>
+          >
+          <label v-if="e.state !== 'archived'"
+            ><input type="checkbox" v-model="e.listed" /> Показывать на
+            главной</label
+          >
+          <button class="primary" @click="save(e)">Сохранить</button>
+          <button
+            v-if="e.state === 'open' && e.listed"
+            @click="save(e, !e.pinned)"
+          >
+            {{
+              e.pinned
+                ? "Снять закрепление"
+                : e.current
+                  ? "Закрепить первым"
+                  : "Сделать текущим"
+            }}
+          </button>
         </div>
       </div>
       <h3>Фразы на проверке · {{ queue.length }}</h3>

@@ -21,15 +21,17 @@ async def main(base: str, users: int):
             httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, verify=context)
             for _ in range(users)
         ]
-        (await client.post("/api/admin", json={"code": code}, headers=admin)).raise_for_status()
+        (
+            await client.post("/api/admin", json={"code": code, "listed": False}, headers=admin)
+        ).raise_for_status()
         print(code, users, flush=True)
         path = "/api/events/" + code
 
-        async def batch(name, method, suffix, bodies=None):
+        async def batch(name, method, suffix, bodies=None, *, target=path):
             async def one(i):
                 start = time.perf_counter()
                 resp = await participants[i].request(
-                    method, path + suffix, json=bodies[i] if bodies else None
+                    method, target + suffix, json=bodies[i] if bodies else None
                 )
                 resp.raise_for_status()
                 if bodies:
@@ -45,6 +47,8 @@ async def main(base: str, users: int):
             return [r[1] for r in results]
 
         try:
+            for events in await batch("catalog", "GET", "", target="/api/events"):
+                assert all(event["code"] != code for event in events)
             content = (await batch("open", "GET", ""))[0]
             counts = [
                 [0] * len(group or r["opts"])

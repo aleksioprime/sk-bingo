@@ -19,7 +19,7 @@ from pydantic import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.content import Content, Input
+from app.content import Content, Input, Labels
 from app.exchange import decode_event, export_event
 
 engine = create_async_engine(
@@ -31,7 +31,7 @@ if min(len(admin), len(moderator)) < 12 or admin == moderator:
     raise RuntimeError("Укажите два разных секрета длиной от 12 символов")
 
 
-async def create(code, template):
+async def create(code, template, listed):
     if template is None:
         async with engine.connect() as conn:
             template = await conn.scalar(text("SELECT content FROM events WHERE code='demo'"))
@@ -43,10 +43,15 @@ async def create(code, template):
     template = content.model_dump()
     async with engine.begin() as conn:
         return await conn.scalar(
-            text("""INSERT INTO events(code,content,counts)
-            VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb))
+            text("""INSERT INTO events(code,content,counts,listed)
+            VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed)
             ON CONFLICT DO NOTHING RETURNING code"""),
-            {"code": code, "content": json.dumps(template), "counts": json.dumps(counts)},
+            {
+                "code": code,
+                "content": json.dumps(template),
+                "counts": json.dumps(counts),
+                "listed": listed,
+            },
         )
 
 
@@ -106,11 +111,14 @@ class Edit(Input):
 
 
 class NewEvent(Input):
+    listed: bool = True
     content: Content | None = None
     code: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{2,39}$")
 
 
 class Settings(Input):
+    listed: bool | None = None
+    make_current: bool | None = None
     state: Literal["open", "closed", "archived"]
     published: bool
 
@@ -146,6 +154,40 @@ def require(row):
     if row is None:
         raise HTTPException(404, "Мероприятие не найдено")
     return row
+
+
+# The organizer's selection wins. Otherwise prefer the newest open event over demo.
+CURRENT = """
+WITH active AS (
+    SELECT code FROM events CROSS JOIN catalog
+    WHERE listed AND state='open'
+    ORDER BY (code=selected) DESC NULLS LAST, (code='demo'), created_at DESC, code
+    LIMIT 1
+)
+"""
+TITLE = "COALESCE(content->'labels'->>'heading', :heading)"
+
+
+@api.get("/events")
+async def directory():
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                CURRENT
+                + f"""
+            SELECT code, state, published, {TITLE} AS title,
+              coalesce(content->'labels'->>'occasion', :occasion) AS occasion,
+              coalesce(content->'labels'->>'subtitle', :subtitle) AS subtitle,
+              jsonb_array_length(content->'R') AS rounds,
+              jsonb_array_length(content->'short') AS questions,
+              code IN (SELECT code FROM active) AS current
+            FROM events WHERE listed AND state IN ('open','closed')
+            ORDER BY current DESC, (state='open') DESC, (code='demo'), created_at DESC, code
+        """
+            ),
+            Labels().model_dump(),
+        )
+        return rows.mappings().all()
 
 
 @api.get("/events/{code}")
@@ -269,14 +311,23 @@ async def stats(code: str):
 async def events(role: Annotated[str, Depends(access)]):
     async with engine.connect() as conn:
         rows = await conn.execute(
-            text("SELECT code,state,published,n FROM events ORDER BY created_at DESC")
+            text(
+                CURRENT
+                + f"""SELECT code,state,published,n,listed,{TITLE} AS title,
+        code IN (SELECT code FROM active) AS current,
+        coalesce(code=(SELECT selected FROM catalog),false) AS pinned
+        FROM events ORDER BY current DESC, (state='archived'), created_at DESC,code"""
+            ),
+            Labels().model_dump(),
         )
         return {"role": role, "events": rows.mappings().all()}
 
 
 @api.post("/admin", dependencies=[Depends(manager)])
 async def add(data: NewEvent):
-    if not await create(data.code, data.content.model_dump() if data.content else None):
+    if not await create(
+        data.code, data.content.model_dump() if data.content else None, data.listed
+    ):
         raise HTTPException(409, "Такой код уже используется")
     return {"code": data.code}
 
@@ -284,14 +335,21 @@ async def add(data: NewEvent):
 @api.post("/admin/{code}", dependencies=[Depends(manager)])
 async def settings(code: str, data: Settings):
     async with engine.begin() as conn:
-        require(
+        listed = require(
             await conn.scalar(
-                text(
-                    "UPDATE events SET state=:state,published=:published WHERE code=:code RETURNING code"
-                ),
-                dict(code=code, **data.model_dump()),
+                text("""UPDATE events SET state=:state,published=:published,
+                listed=coalesce(:listed,listed) WHERE code=:code RETURNING listed"""),
+                {"code": code, **data.model_dump()},
             )
         )
+        if data.make_current:
+            if not listed or data.state != "open":
+                raise HTTPException(409, "Текущим можно сделать только открытое бинго на главной.")
+            await conn.execute(text("UPDATE catalog SET selected=:code"), {"code": code})
+        elif data.make_current is False or not listed or data.state != "open":
+            await conn.execute(
+                text("UPDATE catalog SET selected=NULL WHERE selected=:code"), {"code": code}
+            )
     return {"ok": True}
 
 

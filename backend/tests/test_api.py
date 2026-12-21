@@ -156,3 +156,61 @@ def test_dynamic_structure():
                 path + "/vote", json={"token": uuid4().hex, "answers": [1, 5, 2], "revision": 2}
             ).is_success
         assert c.get(path + "/stats").json()["rows"] == [[0, 10], [0, 0, 0, 0, 0, 10], [0, 0, 10]]
+
+
+def test_directory():
+    auth = {"Authorization": "Bearer " + admin}
+    mod = {"Authorization": "Bearer " + moderator}
+    first, second, hidden = [uuid4().hex for _ in range(3)]
+    opened = {"state": "open", "published": False}
+    selected = opened | {"make_current": True}
+    with TestClient(app) as c:
+
+        def directory():
+            return c.get("/api/events").raise_for_status().json()
+
+        def change(code, settings, headers=auth):
+            return c.post("/api/admin/" + code, json=settings, headers=headers)
+
+        for code in (first, second, hidden):
+            content = sample_content() | {
+                "labels": {"heading": "Встреча", "occasion": "Зима", "subtitle": "Старт"}
+            }
+            c.post(
+                "/api/admin",
+                json={"code": code, "listed": code != hidden, "content": content},
+                headers=auth,
+            ).raise_for_status()
+        assert c.get("/api/events/" + hidden).is_success
+        assert hidden not in [r["code"] for r in directory()]
+        assert directory()[0]["code"] == second
+        assert change(first, selected, mod).status_code == 403
+        assert change(hidden, selected).status_code == 409
+        change(first, selected).raise_for_status()
+        rows = directory()
+        assert sum(r["current"] for r in rows) == 1
+        assert rows[0] == {
+            "current": True,
+            "code": first,
+            "rounds": 5,
+            "questions": 20,
+            "title": "Встреча",
+            "occasion": "Зима",
+            "subtitle": "Старт",
+            **opened,
+        }
+        assert c.get("/api/admin", headers=auth).json()["events"][0]["code"] == first
+        change(first, opened).raise_for_status()
+        assert c.get("/api/admin", headers=auth).json()["events"][0]["pinned"]
+        change(first, opened | {"make_current": False}).raise_for_status()
+        assert directory()[0]["code"] == second
+        change(first, selected).raise_for_status()
+        assert change(first, selected | {"state": "closed"}).status_code == 409
+        assert directory()[0]["code"] == first
+        change(first, opened | {"state": "closed"}).raise_for_status()
+        assert directory()[0]["code"] == second
+        assert any(r["code"] == first and r["state"] == "closed" for r in directory())
+        change(first, opened | {"state": "archived"}).raise_for_status()
+        change(second, opened | {"listed": False}).raise_for_status()
+        change(second, opened).raise_for_status()
+        assert {first, second, hidden}.isdisjoint(r["code"] for r in directory())
