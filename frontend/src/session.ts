@@ -1,8 +1,8 @@
 import { defineStore } from "pinia";
 import { ref, watch } from "vue";
-import { code } from "./common";
-export const blank = () => ({
-  a: Array<number | null>(20).fill(null),
+import { code, type Content } from "./common";
+export const blank = (size: number) => ({
+  a: Array<number | null>(size).fill(null),
   note: "",
   tag: "",
   sent: false,
@@ -11,15 +11,16 @@ export const blank = () => ({
   hideBonus: false,
 });
 
-export function sessionFor(revision: number) {
+export function sessionFor({ revision, short }: Content) {
+  const size = short.length;
   const key = "sk-bingo-v1:" + code + (revision === 1 ? "" : ":" + revision);
   return defineStore(key, () => {
-    const s = ref(blank()),
+    const s = ref(blank(size)),
       storage = ref(true);
 
     try {
       const saved = JSON.parse(localStorage.getItem(key) || "null");
-      if (saved?.a?.length === 20) s.value = { ...blank(), ...saved };
+      if (saved?.a?.length === size) s.value = { ...blank(size), ...saved };
     } catch {
       storage.value = false;
     }

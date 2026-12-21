@@ -7,17 +7,20 @@ export const palette = [
 ];
 export const num = (i: number) => String(i + 1).padStart(2, "0");
 export const colors = (i: number) => ({
-  "--c": palette[i][0],
-  "--t": palette[i][1],
+  "--c": palette[i % palette.length][0],
+  "--t": palette[i % palette.length][1],
 });
 export interface Round {
+  bonus: boolean;
+  priority: "first" | "last" | "winter";
+  excluded: (number | null)[];
   title: string;
   q: string[];
   opts: string[];
   custom: (string[] | null)[];
 }
 export function options(r: Round, i: number) {
-  return r.custom[i % 4] ?? r.opts;
+  return r.custom[i] ?? r.opts;
 }
 export interface Content {
   revision: number;
@@ -86,3 +89,27 @@ export async function request<T>(
   }
 }
 export const printPage = () => window.print();
+
+export function layout(data: Content) {
+  let i = 0;
+  const starts: number[] = [];
+  const all = data.R.flatMap((r, j) => {
+    starts.push(i);
+    return r.q.map((_, k) => ({ r, j, k, i: i++ }));
+  });
+  const publicQuestions = all.filter((q) => !q.r.bonus);
+  const mainRounds = publicQuestions.flatMap(({ j, k }, offset) =>
+    k === 0 ? [{ j, offset }] : [],
+  );
+  return {
+    starts,
+    all,
+    publicQuestions,
+    mainRounds,
+    total: all.length,
+    hasBonus: all.length !== publicQuestions.length,
+  };
+}
+export function startOf(data: Content, j: number) {
+  return data.R.slice(0, j).reduce((n, r) => n + r.q.length, 0);
+}

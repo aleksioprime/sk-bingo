@@ -29,7 +29,7 @@ with sync_playwright() as pw:
     page.get_by_label("Текст для карточки").first.fill("Строка для проверки")
     page.get_by_text("Оформление и финал").click()
     page.get_by_label("Полугодие и год").fill("2027")
-    page.get_by_text("Бонус", exact=True).click()
+    page.get_by_text("Бонус 05", exact=True).click()
     page.set_viewport_size({"width": 375, "height": 812})
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.get_by_text("Сохранить изменения").click()

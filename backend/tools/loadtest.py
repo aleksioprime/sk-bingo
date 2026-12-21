@@ -46,7 +46,17 @@ async def main(base: str, users: int):
 
         try:
             content = (await batch("open", "GET", ""))[0]
-            counts = [[0] * len(r["opts"]) for r in content["R"][:4] for _ in r["q"]]
+            counts = [
+                [0] * len(group or r["opts"])
+                for r in content["R"]
+                if not r["bonus"]
+                for group in r["custom"]
+            ]
+            pending = next(
+                t
+                for i in range(51)
+                if (t := "тест " + chr(1072 + i // 32) + chr(1072 + i % 32)) not in content["seeds"]
+            )
             votes = []
             for i in range(users):
                 answers = []
@@ -58,7 +68,7 @@ async def main(base: str, users: int):
                     {
                         "token": uuid4().hex,
                         "answers": answers,
-                        "phrase": content["seeds"][0] if i % 2 else "новый кружок",
+                        "phrase": content["seeds"][0] if i % 2 else pending,
                     }
                 )
             await batch("submit", "POST", "/vote", votes)
@@ -71,7 +81,7 @@ async def main(base: str, users: int):
                 .raise_for_status()
                 .json()
             )
-            assert queue == [{"phrase": "новый кружок", "amount": users - users // 2}]
+            assert queue == [{"phrase": pending, "amount": users - users // 2}]
             print("All counts and moderation verified")
         finally:
             await asyncio.gather(*(p.aclose() for p in participants))

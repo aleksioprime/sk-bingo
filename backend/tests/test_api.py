@@ -107,3 +107,52 @@ def test_editor():
         assert c.get(path + "/stats").json()["n"] == 1
         assert c.get("/api/events/" + copy + "/stats").json()["n"] == 0
         assert c.get("/api/events/" + copy).json()["R"] == content["R"]
+
+
+def test_dynamic_structure():
+    with TestClient(app) as c:
+        code = "dynamic-" + uuid4().hex[:8]
+        auth = {"Authorization": "Bearer " + admin}
+        path = "/api/events/" + code
+        url = "/api/admin/" + code + "/content"
+        assert c.post(
+            "/api/admin", json={"code": code, "content": sample_content()}, headers=auth
+        ).is_success
+        content = sample_content() | {
+            "R": [
+                {
+                    "title": "A",
+                    "q": ["x", "y"],
+                    "opts": ["a", "b"],
+                    "custom": [None, list("abcdef")],
+                },
+                {"title": "B", "bonus": True, "q": ["z"], "opts": ["a", "b"]},
+                {"title": "C", "q": ["w"], "opts": ["a", "b", "c"]},
+            ],
+            "short": ["x", "y", "z", "w"],
+            "themes": list("ABC"),
+            "hints": list("ABC"),
+            "empty": list("ABC"),
+            "stories": [[""] * n for n in (2, 6, 2, 3)],
+        }
+
+        def edit(changes):
+            return c.post(url, headers=auth, json={"revision": 1, "content": content | changes})
+
+        for rounds in [[], [r | {"bonus": True} for r in content["R"]]]:
+            assert edit({"R": rounds}).status_code == 422
+        for changes in [{"opts": ["a"]}, {"excluded": [0, 6]}, {"q": []}, {"custom": [None]}]:
+            assert edit({"R": [content["R"][0] | changes, *content["R"][1:]]}).status_code == 422
+        assert edit({}).is_success
+        for a in [[1, 5, 0, 2], [1, 6, 2], [1, 5], [2, 0, 0]]:
+            assert (
+                c.post(
+                    path + "/vote", json={"token": uuid4().hex, "answers": a, "revision": 2}
+                ).status_code
+                == 422
+            )
+        for _ in range(10):
+            assert c.post(
+                path + "/vote", json={"token": uuid4().hex, "answers": [1, 5, 2], "revision": 2}
+            ).is_success
+        assert c.get(path + "/stats").json()["rows"] == [[0, 10], [0, 0, 0, 0, 0, 10], [0, 0, 10]]

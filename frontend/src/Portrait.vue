@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { options as answerLabels } from "./common";
+import { layout, options as answerLabels } from "./common";
 import { computed, ref } from "vue";
 import { stories, cardPNG } from "./portrait";
 import { colors, num, printPage, type Content } from "./common";
 import { sessionFor } from "./session";
 const props = defineProps<{ data: Content }>();
 defineEmits(["back", "cloud"]);
-const { s } = sessionFor(props.data.revision);
+const { starts, hasBonus } = layout(props.data);
+const { s } = sessionFor(props.data);
 const options = computed(() =>
   props.data.themes.map((_, j) => stories(s.a as number[], j, props.data)),
 );
@@ -40,7 +41,7 @@ const png = computed(() =>
         :src="png"
         :alt="
           lines
-            .slice(0, s.hideBonus ? 4 : 5)
+            .filter((_, j) => !s.hideBonus || !data.R[j].bonus)
             .map((x) => x.t)
             .join(' ')
         "
@@ -54,13 +55,13 @@ const png = computed(() =>
         Если картинка открылась в новой вкладке, удерживайте её, чтобы сохранить
         в фото.
       </p>
-      <label
+      <label v-if="hasBonus"
         ><input type="checkbox" style="width: auto" v-model="s.hideBonus" />
         Скрыть бонус</label
       >
       <label
         v-for="(t, j) in data.themes"
-        :key="t"
+        :key="j"
         class="picker"
         :style="colors(j)"
         >{{ t }}
@@ -82,7 +83,7 @@ const png = computed(() =>
         общей статистики.
       </p>
       <button class="primary" @click="s.sent ? $emit('cloud') : $emit('back')">
-        {{ s.sent ? "К облаку гимназии" : "К отправке ответов" }}
+        {{ s.sent ? "К общему облаку" : "К отправке ответов" }}
       </button>
     </div>
   </div>
@@ -92,8 +93,8 @@ const png = computed(() =>
     <div v-for="(r, j) in data.R" :key="j" class="box" :style="colors(j)">
       <h3>{{ r.title }}</h3>
       <p v-for="(t, k) in r.q" :key="k">
-        {{ num(j * 4 + k) }} · {{ t }}<br /><b>{{
-          answerLabels(r, k)[s.a[j * 4 + k]!]
+        {{ num(starts[j] + k) }} · {{ t }}<br /><b>{{
+          answerLabels(r, k)[s.a[starts[j] + k]!]
         }}</b>
       </p>
     </div>

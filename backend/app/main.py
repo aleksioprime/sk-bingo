@@ -39,7 +39,9 @@ async def create(code, template):
         if not template:
             raise HTTPException(409, "Сначала загрузите шаблон репетиции")
 
-    counts = [[0] * len(r["opts"]) for r in template["R"][:4] for _ in r["q"]]
+    content = Content.model_validate(template)
+    counts = content.counters()
+    template = content.model_dump()
     async with engine.begin() as conn:
         return await conn.scalar(
             text("""INSERT INTO events(code,content,counts)
@@ -108,13 +110,36 @@ Option = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, m
 Story = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
 
 
+Choices = Annotated[list[Option], Field(min_length=2, max_length=20)]
+
+
 class Round(Input):
     title: Option
-    q: list[Text] = Field(min_length=4, max_length=4)
-    opts: list[Option]
-    custom: list[list[Option] | None] = Field(
-        default_factory=lambda: [None] * 4, min_length=4, max_length=4
-    )
+    q: list[Text] = Field(min_length=1, max_length=200)
+    opts: Choices
+    custom: list[Choices | None]
+    bonus: bool = False
+    priority: Literal["first", "last", "winter"] = "first"
+    excluded: list[Annotated[int, Field(ge=0)] | None]
+
+    @model_validator(mode="before")
+    @classmethod
+    def defaults(cls, value):
+        if not isinstance(value, dict) or not isinstance(value.get("q"), list):
+            return value
+        return {"custom": [None] * len(value["q"]), "excluded": [None] * len(value["q"]), **value}
+
+    @model_validator(mode="after")
+    def check_options(self):
+        if len(self.q) != len(self.custom) or len(self.q) != len(self.excluded):
+            raise ValueError("Для каждого вопроса нужны настройки ответов.")
+        for group in [self.opts, *self.custom]:
+            if group and len({o.casefold() for o in group}) != len(group):
+                raise ValueError("Варианты ответа не должны повторяться.")
+        for k, excluded in enumerate(self.excluded):
+            if excluded is not None and excluded >= len(self.custom[k] or self.opts):
+                raise ValueError("Проверьте исключённый вариант ответа.")
+        return self
 
 
 class Labels(Input):
@@ -133,13 +158,13 @@ class Labels(Input):
 
 
 class Content(Input):
-    R: list[Round] = Field(min_length=5, max_length=5)
-    short: list[Option] = Field(min_length=20, max_length=20)
-    hints: list[Text] = Field(min_length=4, max_length=4)
+    R: list[Round] = Field(min_length=1, max_length=20)
+    short: list[Option] = Field(min_length=1, max_length=200)
+    hints: list[Text] = Field(min_length=1, max_length=20)
     seeds: list[Option] = Field(min_length=1, max_length=50)
-    themes: list[Option] = Field(min_length=5, max_length=5)
-    empty: list[Option] = Field(min_length=5, max_length=5)
-    stories: list[list[Story]] = Field(min_length=20, max_length=20)
+    themes: list[Option] = Field(min_length=1, max_length=20)
+    empty: list[Option] = Field(min_length=1, max_length=20)
+    stories: list[list[Story]] = Field(min_length=1, max_length=200)
     reflection: Text
     stem: Option
     labels: Labels = Field(default_factory=Labels)
@@ -154,18 +179,54 @@ class Content(Input):
             raise ValueError("Уберите повторяющиеся фразы для облака.")
         return result
 
+    @model_validator(mode="before")
+    @classmethod
+    def legacy(cls, value):
+        # Original winter questionnaires stored no round roles and no hint for the bonus.
+        if not isinstance(value, dict):
+            return value
+        rounds = value.get("R")
+        if (
+            isinstance(rounds, list)
+            and len(rounds) == 5
+            and all(
+                isinstance(r, dict)
+                and "bonus" not in r
+                and isinstance(r.get("q"), list)
+                and len(r["q"]) == 4
+                for r in rounds
+            )
+            and isinstance(value.get("hints"), list)
+            and len(value["hints"]) == 4
+        ):
+            return {
+                **value,
+                "hints": [*value["hints"], "Обсудите примеры."],
+                "R": [
+                    {
+                        **r,
+                        "bonus": j == 4,
+                        "priority": "winter" if j == 2 else "last" if j == 4 else "first",
+                        "excluded": [[4, 4, 4, 3, None][j]] * 4,
+                    }
+                    for j, r in enumerate(rounds)
+                ],
+            }
+        return value
+
     @model_validator(mode="after")
-    def check_options(self):
-        for j, (r, count) in enumerate(zip(self.R, (5, 5, 5, 4, 3), strict=True)):
-            for group in [r.opts, *r.custom]:
-                if group is None:
-                    continue
-                if len(group) != count or len({o.casefold() for o in group}) != count:
-                    raise ValueError(f"В раунде {j + 1} должно быть {count} разных вариантов.")
-            for k in range(4):
-                if len(self.stories[j * 4 + k]) != count:
-                    raise ValueError(f"Проверьте тексты карточки для вопроса {j * 4 + k + 1}.")
+    def check_shape(self):
+        if all(r.bonus for r in self.R):
+            raise ValueError("Нужен хотя бы один основной раунд.")
+        if not len(self.R) == len(self.themes) == len(self.hints) == len(self.empty):
+            raise ValueError("Проверьте подписи раундов.")
+        sizes = [len(group or r.opts) for r in self.R for group in r.custom]
+        if len(self.short) != len(sizes) or list(map(len, self.stories)) != sizes:
+            raise ValueError("Проверьте названия вопросов и тексты для каждого варианта.")
         return self
+
+    def counters(self):
+        return [[0] * len(group or r.opts) for r in self.R if not r.bonus for group in r.custom]
 
 
 class Edit(Input):
@@ -186,7 +247,7 @@ class Settings(Input):
 class Vote(Input):
     revision: int = Field(default=1, ge=1)
     token: UUID
-    answers: list[Annotated[StrictInt, Field(ge=0, le=4)]] = Field(min_length=16, max_length=16)
+    answers: list[Annotated[StrictInt, Field(ge=0, le=19)]] = Field(min_length=1, max_length=200)
     phrase: str = Field(default="", max_length=44)
 
     @field_validator("phrase")
@@ -253,8 +314,12 @@ async def edit_content(code: str, data: Edit):
             )
         await conn.execute(
             text("""UPDATE events SET content=cast(:content AS jsonb),
-            revision=revision+1 WHERE code=:code"""),
-            {"code": code, "content": data.content.model_dump_json()},
+            counts=cast(:counts as jsonb), revision=revision+1 WHERE code=:code"""),
+            {
+                "code": code,
+                "content": data.content.model_dump_json(),
+                "counts": json.dumps(data.content.counters()),
+            },
         )
     return {"revision": data.revision + 1}
 

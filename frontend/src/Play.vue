@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { options } from "./common";
+import { layout, options } from "./common";
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { api, colors, num, request, type Content } from "./common";
@@ -8,11 +8,14 @@ import Portrait from "./Portrait.vue";
 import Intro from "./Intro.vue";
 const props = defineProps<{ data: Content; portrait: boolean }>();
 defineEmits(["cloud"]);
-const { s, storage } = storeToRefs(sessionFor(props.data.revision));
+const { s, storage } = storeToRefs(sessionFor(props.data));
 const n = computed(() => s.value.a.filter((v) => v != null).length);
-const step = ref(props.portrait && s.value.sent ? 22 : -1);
-const j = computed(() => Math.floor(step.value / 4));
-const r = computed(() => props.data.R[j.value]);
+const { total, all, publicQuestions, starts, hasBonus } = layout(props.data);
+const summary = total + 1;
+const step = ref(props.portrait && s.value.sent ? summary : -1);
+const j = computed(() => all[step.value].j);
+const r = computed(() => all[step.value].r);
+const local = computed(() => all[step.value].k);
 const busy = ref(false),
   error = ref("");
 function go(i: number) {
@@ -20,7 +23,7 @@ function go(i: number) {
   window.scrollTo(0, 0);
 }
 function next() {
-  go(step.value < 19 ? step.value + 1 : n.value === 20 ? 20 : -1);
+  go(step.value < total - 1 ? step.value + 1 : n.value === total ? total : -1);
 }
 function pick(k: number) {
   s.value.a[step.value] = k;
@@ -28,13 +31,13 @@ function pick(k: number) {
 }
 function reset() {
   if (confirm("Очистить карточки и личную запись?")) {
-    s.value = blank();
+    s.value = blank(total);
     go(-1);
   }
 }
 async function submit() {
   const draft = s.value;
-  if (draft.sent || busy.value || n.value !== 20) return;
+  if (draft.sent || busy.value || n.value !== total) return;
   draft.tag = draft.tag.trim().toLowerCase().replace(/ +/g, " ");
   if (draft.tag && !/^[а-яё][а-яё –-]+$/u.test(draft.tag)) {
     error.value = "Напишите фразу кириллицей без знаков препинания.";
@@ -49,12 +52,12 @@ async function submit() {
     ).join("");
     await request(api + "/vote", {
       revision: props.data.revision,
-      answers: draft.a.slice(0, 16),
+      answers: publicQuestions.map((q) => draft.a[q.i]),
       phrase: draft.tag,
       token: draft.token,
     });
     draft.sent = true;
-    go(22);
+    go(summary);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -73,18 +76,18 @@ async function submit() {
       <b>{{
         s.sent
           ? "Ответы приняты"
-          : n === 20
+          : n === total
             ? "Бинго собрано!"
             : "Выберите номер на экране"
-      }}</b><span class="status">{{ n }} / 20</span>
+      }}</b><span class="status">{{ n }} / {{ total }}</span>
       <button
         class="primary"
-        @click="go(s.sent ? 22 : n === 20 ? 20 : s.a.indexOf(null))"
+        @click="go(s.sent ? summary : n === total ? total : s.a.indexOf(null))"
       >
         {{
           s.sent
             ? "Мой итог"
-            : n === 20
+            : n === total
               ? "К финалу →"
               : n
                 ? "Продолжить →"
@@ -95,39 +98,50 @@ async function submit() {
     <p class="muted">
       {{ data.labels.instructions }}
     </p>
-    <div v-for="(round, l) in data.R" :key="l" class="row" :style="colors(l)">
+    <div
+      v-for="(round, l) in data.R"
+      :key="l"
+      class="row"
+      :style="{
+        ...colors(l),
+        '--cols': Math.min(4, round.q.length),
+        '--lines': Math.ceil(round.q.length / 4),
+      }"
+    >
       <div class="label">
-        <span>{{ l === 4 ? "БОНУС" : "РАУНД " + num(l) }}</span>{{
+        <span>{{ round.bonus ? "БОНУС" : "РАУНД " + num(l) }}</span>{{
           round.title
         }}
       </div>
       <button
         v-for="(_, k) in round.q"
         :key="k"
-        :class="{ done: s.a[l * 4 + k] != null }"
-        @click="go(l * 4 + k)"
+        :class="{ done: s.a[starts[l] + k] != null }"
+        @click="go(starts[l] + k)"
       >
-        <b>{{ num(l * 4 + k) }}{{ s.a[l * 4 + k] != null ? " ✓" : "" }}</b
-        >{{ data.short[l * 4 + k] }}
+        <b
+          >{{ num(starts[l] + k)
+          }}{{ s.a[starts[l] + k] != null ? " ✓" : "" }}</b
+        >{{ data.short[starts[l] + k] }}
       </button>
     </div>
     <div class="line foot">
       <small
-        >{{ storage ? "Ответы сохранены в этом браузере. " : "" }}Бонус остаётся
-        у вас.</small
+        >{{ storage ? "Ответы сохранены в этом браузере. " : ""
+        }}{{ hasBonus ? "Бонусные ответы остаются у вас." : "" }}</small
       ><button v-if="!s.token" class="quiet" @click="reset">
         Начать заново
       </button>
     </div>
   </template>
-  <template v-else-if="step < 20">
+  <template v-else-if="step < total">
     <div class="line bottom">
       <button class="small" @click="go(-1)">← Всё поле</button
-      ><b>{{ num(step) }} / 20</b>
+      ><b>{{ num(step) }} / {{ total }}</b>
     </div>
     <div class="box" :style="colors(j)">
       <div class="over">
-        {{ j === 4 ? "Бонус · только для себя" : "Раунд " + num(j) }}　/　{{
+        {{ r.bonus ? "Бонус · только для себя" : "Раунд " + num(j) }}　/　{{
           r.title
         }}
       </div>
@@ -135,15 +149,15 @@ async function submit() {
         <i
           v-for="(_, k) in r.q"
           :key="k"
-          :class="{ fill: s.a[j * 4 + k] != null }"
+          :class="{ fill: s.a[starts[j] + k] != null }"
         />
       </div>
-      <h3>{{ r.q[step % 4] }}</h3>
+      <h3>{{ r.q[local] }}</h3>
       <div class="opts">
         <button
-          v-for="(o, k) in options(r, step)"
+          v-for="(o, k) in options(r, local)"
           :key="k"
-          :disabled="!!s.token && step < 16"
+          :disabled="!!s.token && !r.bonus"
           :class="{ on: s.a[step] === k }"
           @click="pick(k)"
         >
@@ -153,12 +167,12 @@ async function submit() {
       <div class="line">
         <button v-if="step" class="small" @click="go(step - 1)">← Назад</button
         ><button class="small" @click="next">
-          {{ step === 19 ? "Завершить →" : "Дальше →" }}
+          {{ step === total - 1 ? "Завершить →" : "Дальше →" }}
         </button>
       </div>
     </div>
   </template>
-  <template v-else-if="step === 20">
+  <template v-else-if="step === total">
     <div class="line bottom">
       <h2>Минута для себя</h2>
       <button class="small" @click="go(-1)">К ответам</button>
@@ -180,8 +194,8 @@ async function submit() {
     <template v-if="s.sent"
       ><p>{{ s.tag || "Без фразы" }}</p>
       <p>Анкета принята. Свои формулировки появятся после проверки.</p>
-      <button class="primary" @click="$emit('cloud')">Облако гимназии</button
-      ><button @click="go(22)">Мои итоги</button></template
+      <button class="primary" @click="$emit('cloud')">Общее облако</button
+      ><button @click="go(summary)">Мои итоги</button></template
     >
     <template v-else>
       <p>
@@ -211,8 +225,8 @@ async function submit() {
         проверку. Можно оставить поле пустым.
       </p>
       <p>
-        В общую картину попадут только ответы 01–16 и эта фраза. После отправки
-        основные ответы зафиксированы.
+        В общую картину попадут только ответы основных раундов и эта фраза.
+        После отправки основные ответы зафиксированы.
       </p>
       <button
         class="primary"
@@ -227,11 +241,11 @@ async function submit() {
               : "Отправить и увидеть портрет →"
         }}
       </button>
-      <button class="quiet" @click="go(22)">
+      <button class="quiet" @click="go(summary)">
         Посмотреть портрет до отправки
       </button>
       <p class="warn" role="alert">{{ error }}</p>
     </template></template
   >
-  <Portrait v-else :data="data" @back="go(20)" @cloud="$emit('cloud')" />
+  <Portrait v-else :data="data" @back="go(total)" @cloud="$emit('cloud')" />
 </template>

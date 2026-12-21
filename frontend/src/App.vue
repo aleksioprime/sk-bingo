@@ -24,7 +24,10 @@ function go(name: string, summary = false) {
 }
 if (!admin)
   request<Content>(api)
-    .then((result) => (data.value = result))
+    .then((result) => {
+      data.value = result;
+      document.title = result.labels.heading + " · СК Бинго";
+    })
     .catch((e) => (error.value = e.message));
 </script>
 <template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { options } from "./common";
+import { layout, options } from "./common";
 import { computed, ref, onUnmounted } from "vue";
 import QRCode from "qrcode";
 import {
@@ -19,10 +19,11 @@ const qr = ref(""),
   n = ref(0),
   i = ref(-1);
 QRCode.toDataURL(url, { width: 640 }).then((img) => (qr.value = img));
-const j = computed(() => Math.floor(i.value / 4)),
+const { all, total } = layout(props.data);
+const j = computed(() => all[i.value].j),
   r = computed(() => props.data.R[j.value]);
 function keys(e: KeyboardEvent) {
-  if (e.key === "ArrowRight" && i.value < 21) i.value++;
+  if (e.key === "ArrowRight" && i.value < total + 1) i.value++;
   if (e.key === "ArrowLeft" && i.value > -1) i.value--;
 }
 function poll() {
@@ -47,30 +48,32 @@ onUnmounted(() => {
       <Intro :labels="data.labels" />
       <h3>{{ data.labels.screen }}</h3>
       <p>
-        Откройте «Моё бинго» и выбирайте номер на экране. После бонуса отправьте
+        Откройте «Моё бинго» и выбирайте номер на экране. В финале отправьте
         ответы.
       </p>
       <a :href="url">{{ url }}</a>
     </div>
     <img v-if="qr" class="qr" :src="qr" alt="Вход по QR-коду" />
   </div>
-  <div v-else-if="i < 20" class="box" :style="colors(j)">
+  <div v-else-if="i < total" class="box" :style="colors(j)">
     <div class="over">
-      {{ j === 4 ? "Бонус · без статистики" : "Раунд " + num(j) }}　/　{{
+      {{ r.bonus ? "Бонус · без статистики" : "Раунд " + num(j) }}　/　{{
         r.title
       }}
     </div>
-    <h2 class="big">{{ num(i) }}　{{ r.q[i % 4] }}</h2>
+    <h2 class="big">{{ num(i) }}　{{ r.q[all[i].k] }}</h2>
     <div class="chips">
-      <b v-for="(o, k) in options(r, i)" :key="k">{{ k + 1 }} · {{ o }}</b>
+      <b v-for="(o, k) in options(r, all[i].k)" :key="k"
+        >{{ k + 1 }} · {{ o }}</b
+      >
     </div>
   </div>
   <div v-else class="box">
     <div class="over">Минута для себя</div>
-    <h2>{{ i === 20 ? data.reflection : data.stem }}</h2>
+    <h2>{{ i === total ? data.reflection : data.stem }}</h2>
     <p>
       {{
-        i === 20
+        i === total
           ? "Ответ оставьте себе. Обсудите в парах, что хотите сохранить и что готовы изменить."
           : "Завершите фразу на телефоне и отправьте ответы."
       }}
@@ -80,7 +83,7 @@ onUnmounted(() => {
     <button @click="i = -1">К началу</button
     ><b class="status">Анкет · {{ n }}</b
     ><button v-if="i >= 0" @click="i--">← Назад</button>
-    <button v-if="i < 21" class="primary" @click="i++">
+    <button v-if="i < total + 1" class="primary" @click="i++">
       {{ i < 0 ? "Начать →" : "Дальше →" }}</button><button
       v-else
       class="primary"

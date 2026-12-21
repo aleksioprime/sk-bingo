@@ -116,7 +116,7 @@ h3 {
 }
 .row {
   display: grid;
-  grid-template-columns: 30% repeat(4, 1fr);
+  grid-template-columns: 30% repeat(var(--cols, 4), minmax(0, 1fr));
   margin: 9px 0;
   color: var(--c);
 }
@@ -140,6 +140,8 @@ h3 {
   margin-bottom: 8px;
 }
 .row .label {
+  grid-row: span var(--lines, 1);
+  overflow-wrap: anywhere;
   padding-right: 7px;
   font-size: 18px;
   font-weight: bold;
@@ -316,12 +318,13 @@ textarea {
     font-size: 13px;
   }
   .row {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
     gap: 4px;
     margin: 16px 0;
   }
   .row .label {
-    grid-column: span 4;
+    grid-column: 1 / -1;
+    grid-row: auto;
     display: flex;
     align-items: center;
     gap: 8px;

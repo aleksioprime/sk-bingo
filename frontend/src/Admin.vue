@@ -96,6 +96,18 @@ function logout() {
         <button @click="update()">Обновить</button
         ><button @click="logout">Выйти</button>
       </div>
+      <button
+        class="primary bottom"
+        v-if="role === 'admin'"
+        @click="
+          editing = { code: '', n: 0, state: 'open', published: true };
+          notice = '';
+          error = '';
+          windowTop();
+        "
+      >
+        Новое бинго с нуля
+      </button>
       <form
         v-if="role === 'admin'"
         class="box"

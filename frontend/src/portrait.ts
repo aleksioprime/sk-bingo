@@ -1,14 +1,17 @@
-import { num, palette, type Content } from "./common";
+import { startOf, num, palette, type Content } from "./common";
 export function stories(a: number[], j: number, data: Content) {
   const out: { i: number; v: number; t: string; weight: number }[] = [];
-  for (let i = 4 * j; i < 4 * j + 4; i++) {
+  const start = startOf(data, j);
+  const round = data.R[j];
+  const winter = round.priority === "winter";
+  for (let i = start; i < start + round.q.length; i++) {
     const v = a[i],
       t = data.stories[i][v];
-    if (!t || (j === 2 && v === 3 && out.some((x) => x.v === 3))) continue;
-    out.push({ i, v, t, weight: j === 4 ? -v : v });
+    if (!t || (winter && v === 3 && out.some((x) => x.v === 3))) continue;
+    out.push({ i, v, t, weight: round.priority === "last" ? -v : v });
   }
   const filtered =
-    j === 2 && out.some((x) => x.v < 2 || (x.i === 8 && x.v === 2))
+    winter && out.some((x) => x.v < 2 || (x.i === start && x.v === 2))
       ? out.filter((x) => x.v !== 3)
       : out;
   return filtered.length
@@ -24,7 +27,12 @@ export function cardPNG(
 ) {
   const c = document.createElement("canvas");
   c.width = 1080;
-  c.height = 1920;
+  const visible = data.R.map((_, j) => j).filter(
+    (j) => !s.hideBonus || !data.R[j].bonus,
+  );
+  const count = visible.length;
+  const extra = Math.max(0, count - 5) * 216;
+  c.height = 1920 + extra;
   const ctx = c.getContext("2d")!,
     purple = "#6020bf",
     ink = "#291546";
@@ -91,7 +99,7 @@ export function cardPNG(
       ctx.fillText(v, x, y + size * (1 + k * 1.1), w);
     });
   }
-  rect(0, 0, 1080, 1920, 0, "white");
+  rect(0, 0, 1080, c.height, 0, "white");
 
   if (logo.naturalWidth) ctx.drawImage(logo, 52, 21, 326, 107);
   txt(data.labels.period, 666, 88, 30, purple, 700, 360);
@@ -108,33 +116,43 @@ export function cardPNG(
   ctx.restore();
   txt(data.labels.cardTitle, 79, 277, 89, "white", 900, 690);
   txt(data.labels.cardSubtitle, 82, 361, 47, "#e1fa79", 700, 690);
-  let count = s.hideBonus ? 4 : 5,
-    h = 1080 / count;
-  for (let j = 0; j < count; j++) {
-    let y = 475 + j * h,
-      [col, bg] = palette[j];
+  const h = (1080 + extra) / count;
+  for (let pos = 0; pos < count; pos++) {
+    const j = visible[pos],
+      y = 475 + pos * h,
+      [col, bg] = palette[j % palette.length];
     rect(35, y, 1010, h - 14, 38, bg);
-    txt(num(j), 72, y + 57, 32, col);
-    txt(data.themes[j].toUpperCase(), 150, y + 57, 32, col, 700, 855);
-    multi(lines[j].t, 72, y + 70, 936, 3, 41, ink, false);
+    const top = y + Math.max(0, h - 270) * 0.32;
+    txt(num(j), 72, top + 57, 32, col);
+    txt(data.themes[j].toUpperCase(), 150, top + 57, 32, col, 700, 855);
+    multi(
+      lines[j].t,
+      72,
+      top + 70,
+      936,
+      count < 4 ? 5 : 3,
+      count < 4 ? 50 : 41,
+      ink,
+      false,
+    );
   }
   txt(
     s.tag.trim() ? data.stem.toUpperCase() : data.labels.fallbackTitle,
     55,
-    1615,
+    1615 + extra,
     28,
     purple,
   );
   multi(
     s.tag.trim() || data.labels.fallbackText,
     55,
-    1640,
+    1640 + extra,
     967,
     2,
     54,
     purple,
     true,
   );
-  if (city.naturalWidth) ctx.drawImage(city, 0, 1777, 1080, 143);
+  if (city.naturalWidth) ctx.drawImage(city, 0, 1777 + extra, 1080, 143);
   return c.toDataURL("image/png");
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { options } from "./common";
+import { layout, options } from "./common";
 import { computed, onUnmounted, ref } from "vue";
 import {
   api,
@@ -14,7 +14,7 @@ import {
 import { sessionFor } from "./session";
 const props = defineProps<{ data: Content; cloud: boolean; screen: boolean }>();
 defineEmits(["go"]);
-const { s } = sessionFor(props.data.revision);
+const { s } = sessionFor(props.data);
 const stats = ref<Stats>(),
   idx = ref(0),
   page = ref(0),
@@ -23,11 +23,18 @@ const words = computed(() =>
   Object.entries(stats.value?.tags || {}).sort((a, b) => b[1] - a[1]),
 );
 const pages = computed(() => Math.max(1, Math.ceil(words.value.length / 18)));
-const j = computed(() => Math.floor(idx.value / 4)),
-  r = computed(() => props.data.R[j.value]);
+const { publicQuestions: questions, mainRounds } = layout(props.data);
+const current = computed(() => questions[idx.value]);
+const j = computed(() => current.value.j);
+const r = computed(() => current.value.r);
+const offset = computed(() => idx.value - current.value.k);
+const answers = computed(() => options(r.value, current.value.k));
+const excluded = computed(() => r.value.excluded[current.value.k]);
 const row = computed(() => stats.value?.rows?.[idx.value] || []);
 const valid = computed(
-  () => (stats.value?.n || 0) - row.value[row.value.length - 1],
+  () =>
+    (stats.value?.n || 0) -
+    (excluded.value === null ? 0 : row.value[excluded.value]),
 );
 const percent = (k: number) =>
   valid.value ? Math.round((100 * row.value[k]) / valid.value) : 0;
@@ -70,8 +77,8 @@ function csv() {
   const lines = [["Вопрос", "Ответ", "Количество"]];
   stats.value?.rows?.forEach((a, i) =>
     a.forEach((v, k) => {
-      const round = props.data.R[i >> 2];
-      lines.push([round.q[i % 4], options(round, i)[k], String(v)]);
+      const { r: round, k: m } = questions[i];
+      lines.push([round.q[m], options(round, m)[k], String(v)]);
     }),
   );
   words.value.forEach(([t, v]) => lines.push(["Облако", t, String(v)]));
@@ -142,16 +149,16 @@ function csv() {
       </div></template
     >
     <template v-else
-      ><h2>Гимназия в ответах</h2>
+      ><h2>Итоги раундов</h2>
       <p v-if="!stats.rows">Распределение появится после первых 10 анкет.</p>
       <template v-else>
         <div class="chips">
           <button
-            v-for="(_, l) in data.R.slice(0, 4)"
+            v-for="{ j: l, offset: first } in mainRounds"
             :key="l"
             :style="colors(l)"
             :class="{ on: l === j }"
-            @click="idx = l * 4"
+            @click="idx = first"
           >
             Раунд {{ num(l) }}
           </button>
@@ -163,17 +170,18 @@ function csv() {
               <button
                 v-for="(_, k) in r.q"
                 :key="k"
-                :class="{ on: idx % 4 === k }"
-                @click="idx = j * 4 + k"
+                :class="{ on: current.k === k }"
+                @click="idx = offset + k"
               >
-                {{ num(j * 4 + k) }}
+                {{ num(questions[offset + k].i) }}
               </button>
             </div>
           </div>
-          <h3>{{ r.q[idx % 4] }}</h3>
+          <h3>{{ r.q[current.k] }}</h3>
           <div
             class="chart"
-            v-for="(o, k) in options(r, idx).slice(0, -1)"
+            v-show="k !== excluded"
+            v-for="(o, k) in answers"
             :key="k"
           >
             <span>{{ o }}</span>
@@ -183,15 +191,19 @@ function csv() {
             <b>{{ row[k] }} · {{ valid ? percent(k) + "%" : "—" }}</b>
           </div>
           <small
-            >{{ options(r, idx).at(-1) }} — {{ stats.n - valid }}　·　Доли
-            рассчитаны по {{ valid }} из {{ stats.n }} анкет.</small
+            ><span v-if="excluded !== null"
+              >{{ answers[excluded] }} — {{ stats.n - valid }} · </span
+            >Доли рассчитаны по {{ valid }} из {{ stats.n }} анкет.</small
           >
           <p>{{ data.hints[j] }}</p>
         </div>
         <div class="line">
-          <button @click="idx = (idx + 15) % 16">← Назад</button
+          <button
+            @click="idx = (idx + questions.length - 1) % questions.length"
+          >
+            ← Назад</button
           ><button class="small" @click="csv">Сводка в CSV</button
-          ><button class="primary" @click="idx = (idx + 1) % 16">
+          ><button class="primary" @click="idx = (idx + 1) % questions.length">
             Дальше →
           </button>
         </div>
