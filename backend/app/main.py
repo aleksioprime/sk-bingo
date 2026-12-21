@@ -3,11 +3,11 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import (
     Field,
     StrictInt,
@@ -18,6 +18,7 @@ from sqlalchemy import text
 from app.auth import Organizer, User, engine, manager, owner, permitted, router, template_owner
 from app.content import Content, Input, Labels
 from app.exchange import decode_event, export_event
+from app.live import invalidate, stream
 
 
 async def create(code, template, listed, owner_id):
@@ -340,8 +341,23 @@ async def stats(code: str):
         }
 
 
+@api.get("/events/{code}/stream")
+async def live(code: str):
+    return StreamingResponse(
+        stream(code, stats),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+    )
+
+
+class Launch(Input):
+    request_id: UUID | None = None
+    expected_active: StrictInt | None = Field(default=None, ge=0)
+
+
 @api.post("/admin/{code}/runs", dependencies=[Depends(template_owner)])
-async def launch(code: str):
+async def launch(code: str, data: Launch | None = None):
+    data = data or Launch()
     async with engine.begin() as conn:
         template = require(
             (
@@ -352,12 +368,42 @@ async def launch(code: str):
                 )
             ).first()
         )
+        # A retry derives the same immutable run key. The template lock also
+        # serializes launches from different tabs with the same active count.
+        session = None
+        if data.request_id:
+            session = "s-" + uuid5(NAMESPACE_URL, f"sk-bingo/{code}/{data.request_id}").hex
+            previous = (
+                (
+                    await conn.execute(
+                        text("""
+                SELECT code,join_code FROM events WHERE code=:session AND template_code=:code
+            """),
+                        {"session": session, "code": code},
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            if previous:
+                return dict(previous)
+        if data.expected_active is not None:
+            active = await conn.scalar(
+                text("""
+                SELECT count(*) FROM events WHERE template_code=:code AND state='open'
+            """),
+                {"code": code},
+            )
+            if active != data.expected_active:
+                raise HTTPException(
+                    409, "Список сессий изменился. Обновите страницу перед запуском."
+                )
         if template.state != "open":
             raise HTTPException(409, "Шаблон недоступен для запуска")
         counts = Content.model_validate(template.content).counters()
         for _ in range(12):
             values = {
-                "session": "s-" + secrets.token_hex(12),
+                "session": session or "s-" + secrets.token_hex(12),
                 "join": str(100000 + secrets.randbelow(900000)),
                 "template": code,
                 "counts": json.dumps(counts),
@@ -387,6 +433,7 @@ async def update_run(code: str, data: RunSettings):
                 {"code": code, "published": data.published, "finish": data.end},
             )
         )
+    await invalidate(code)
     return {"ok": True}
 
 
@@ -412,6 +459,7 @@ async def delete_run(code: str, data: DeleteRun):
         await conn.execute(text("DELETE FROM submissions WHERE event=:code"), params)
         await conn.execute(text("DELETE FROM phrases WHERE event=:code"), params)
         await conn.execute(text("DELETE FROM events WHERE code=:code"), params)
+    await invalidate(code)
     return {"ok": True}
 
 
@@ -500,6 +548,7 @@ async def decide(code: str, data: Decision):
         )
         if not result.rowcount:
             raise HTTPException(409, "Фраза уже обработана. Обновите список")
+    await invalidate(code)
     return {"ok": True}
 
 

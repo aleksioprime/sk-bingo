@@ -5,6 +5,8 @@ export const blank = (size: number) => ({
   a: Array<number | null>(size).fill(null),
   note: "",
   tag: "",
+  step: -1,
+  pending: false,
   sent: false,
   token: "",
   choice: {} as Record<number, number>,

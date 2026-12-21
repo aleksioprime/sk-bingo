@@ -93,7 +93,7 @@ function count(n: number, one: string, few: string, many: string) {
             <Launch
               v-if="e.state === 'open'"
               :code="e.code"
-              :active="!!e.active_count"
+              :active="e.active_count"
             />
             <a
               v-if="e.active_code"

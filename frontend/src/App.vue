@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { api, home, code, request, type Content, type User } from "./common";
+import {
+  api,
+  home,
+  code,
+  request,
+  HttpError,
+  type Content,
+  type User,
+} from "./common";
+import { useLive } from "./live";
 import Play from "./Play.vue";
 import Results from "./Results.vue";
 import Screen from "./Screen.vue";
@@ -33,6 +42,7 @@ const view = ref(
       : "Моё бинго",
 );
 const data = ref<Content>();
+const { stats, status, removed } = useLive(data);
 const error = ref("");
 const portrait = ref(false);
 function go(name: string, summary = false) {
@@ -40,16 +50,29 @@ function go(name: string, summary = false) {
   portrait.value = summary;
   window.scrollTo(0, 0);
 }
+let retry: number | undefined,
+  loading = false;
 async function loadEvent() {
+  if (loading || data.value || (screen && !user.value)) return;
+  window.clearTimeout(retry);
+  loading = true;
   try {
     data.value = await request<Content>(
       screen ? "/api/admin/" + code + "/screen" : api,
     );
+    error.value = "";
     document.title = data.value.labels.heading + " · СК Бинго";
   } catch (e) {
     error.value = (e as Error).message;
+    if (e instanceof HttpError && e.transient) {
+      error.value = "Не удалось подключиться. Повторяем автоматически…";
+      retry = window.setTimeout(loadEvent, 5000);
+    }
+  } finally {
+    loading = false;
   }
 }
+if (event) window.addEventListener("online", loadEvent);
 function signed(account: User) {
   user.value = account;
   error.value = "";
@@ -100,6 +123,13 @@ if (restricted) {
         <a href="/profile" title="Сменить пароль">{{ user.login }}</a>
         <button class="small" @click="logout">Выйти</button>
       </nav>
+      <span
+        v-if="data"
+        class="connection"
+        role="status"
+        :class="{ connected: status === 'На связи' }"
+        >{{ status }}</span
+      >
       <a v-if="event && (!screen || user)" href="/">Все бинго</a>
       <nav v-if="event && (!screen || user)">
         <button
@@ -131,20 +161,22 @@ if (restricted) {
     </p>
 
     <p v-else-if="!data && !error">Загружаем бинго…</p>
+    <p v-else-if="removed" role="alert">
+      Сессия удалена. <a href="/join">Ввести другой код</a>
+    </p>
     <template v-else-if="data">
-      <Play
-        v-if="view === 'Моё бинго'"
-        :data="data"
-        :portrait="portrait"
-        @cloud="go('Облако')"
-      />
+      <div v-if="!screen" v-show="view === 'Моё бинго'">
+        <Play :data="data" :portrait="portrait" @cloud="go('Облако')" />
+      </div>
       <Screen
-        v-else-if="view === 'Ведущий'"
+        v-if="view === 'Ведущий'"
+        :stats="stats"
         :data="data"
         @cloud="go('Облако')"
       />
       <Results
-        v-else
+        v-if="view === 'Итоги' || view === 'Облако'"
+        :stats="stats"
         :data="data"
         :cloud="view === 'Облако'"
         :screen="screen"
@@ -160,6 +192,28 @@ if (restricted) {
 </template>
 
 <style scoped>
+.connection {
+  font-size: 14px;
+  color: #774701;
+  font-weight: 600;
+}
+.connection::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.connected {
+  color: #006e62;
+}
+@media print {
+  .connection {
+    display: none;
+  }
+}
 .participant {
   max-width: 480px;
   margin: clamp(20px, 4vw, 48px) auto;

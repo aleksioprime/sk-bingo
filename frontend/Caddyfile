@@ -3,7 +3,8 @@
 }
 :80 {
  root * /srv
- encode gzip zstd
+ @regular not path /api/events/*/stream
+ encode @regular gzip zstd
  header {
   X-Robots-Tag "noindex, nofollow"
   Referrer-Policy "same-origin"

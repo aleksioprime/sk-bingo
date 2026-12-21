@@ -78,6 +78,27 @@ export interface Stats {
 export const code = globalThis.location?.pathname.split("/")[2] || "";
 export const home = "/e/" + encodeURIComponent(code);
 export const api = "/api/events/" + encodeURIComponent(code);
+export class HttpError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+  get transient() {
+    return (
+      this.status === 0 ||
+      this.status === 408 ||
+      this.status === 429 ||
+      this.status >= 500
+    );
+  }
+}
+export function randomId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
 export async function request<T>(
   path: string,
   body?: object | string,
@@ -94,19 +115,23 @@ export async function request<T>(
       signal: controller.signal,
     });
     if (response.status === 413)
-      throw new Error("Слишком большой файл. Максимум 5 МБ.");
-    const result = await response.json();
+      throw new HttpError(413, "Слишком большой файл. Максимум 5 МБ.");
+    const result = response.ok
+      ? await response.json()
+      : await response.json().catch(() => ({}));
     if (
       response.status === 401 &&
       path !== "/api/login" &&
       path !== "/api/password"
     )
       window.dispatchEvent(new Event("signed-out"));
-    if (!response.ok) throw new Error(result.detail || "Ошибка сервера");
+    if (!response.ok)
+      throw new HttpError(response.status, result.detail || "Ошибка сервера");
     return result;
   } catch (e) {
-    if (e instanceof Error && e.name === "Error") throw e;
-    throw new Error(
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(
+      0,
       "Нет связи с сервером. Проверьте сеть и повторите попытку.",
     );
   } finally {

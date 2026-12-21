@@ -1,8 +1,16 @@
 <script setup lang="ts">
 import { layout, options } from "./common";
-import { computed, ref } from "vue";
+import { computed, ref, onUnmounted, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { api, colors, num, request, type Content } from "./common";
+import {
+  api,
+  colors,
+  num,
+  request,
+  HttpError,
+  randomId,
+  type Content,
+} from "./common";
 import { blank, sessionFor } from "./session";
 import Portrait from "./Portrait.vue";
 import Intro from "./Intro.vue";
@@ -12,7 +20,25 @@ const { s, storage } = storeToRefs(sessionFor(props.data));
 const n = computed(() => s.value.a.filter((v) => v != null).length);
 const { total, all, publicQuestions, starts, hasBonus } = layout(props.data);
 const summary = total + 1;
-const step = ref(props.portrait && s.value.sent ? summary : -1);
+const step = computed({
+  get: () => s.value.step,
+  set: (value: number) => {
+    s.value.step = value;
+  },
+});
+if (
+  !Number.isInteger(step.value) ||
+  step.value < -1 ||
+  step.value > summary ||
+  (step.value >= total && n.value !== total)
+)
+  step.value = -1;
+watch(
+  () => props.portrait,
+  (show) => {
+    if (show && s.value.sent) go(summary);
+  },
+);
 const j = computed(() => all[step.value].j);
 const r = computed(() => all[step.value].r);
 const local = computed(() => all[step.value].k);
@@ -35,21 +61,40 @@ function reset() {
     go(-1);
   }
 }
+let retry: number | undefined,
+  failures = 0,
+  disposed = false;
+function resume() {
+  if (s.value.pending && !disposed && navigator.onLine) void submit();
+}
+function visible() {
+  if (document.visibilityState === "visible") resume();
+}
+window.addEventListener("online", resume);
+document.addEventListener("visibilitychange", visible);
+onUnmounted(() => {
+  disposed = true;
+  window.clearTimeout(retry);
+  window.removeEventListener("online", resume);
+  document.removeEventListener("visibilitychange", visible);
+});
 async function submit() {
   const draft = s.value;
   if (draft.sent || busy.value || n.value !== total) return;
-  draft.tag = draft.tag.trim().toLowerCase().replace(/ +/g, " ");
-  if (draft.tag && !/^[а-яё][а-яё –-]+$/u.test(draft.tag)) {
-    error.value = "Напишите фразу кириллицей без знаков препинания.";
-    return;
-  }
-  busy.value = true;
+  window.clearTimeout(retry);
   error.value = "";
+  if (!draft.pending) {
+    draft.tag = draft.tag.trim().toLowerCase().replace(/ +/g, " ");
+    if (draft.tag && !/^[а-яё][а-яё –-]+$/u.test(draft.tag)) {
+      error.value = "Напишите фразу кириллицей без знаков препинания.";
+      return;
+    }
+    draft.token ||= randomId();
+    draft.pending = true;
+  }
+  if (!navigator.onLine) return;
+  busy.value = true;
   try {
-    draft.token ||= Array.from(
-      crypto.getRandomValues(new Uint8Array(16)),
-      (b) => b.toString(16).padStart(2, "0"),
-    ).join("");
     await request(api + "/vote", {
       revision: props.data.revision,
       answers: publicQuestions.map((q) => draft.a[q.i]),
@@ -57,19 +102,38 @@ async function submit() {
       token: draft.token,
     });
     draft.sent = true;
+    draft.pending = false;
     go(summary);
   } catch (e) {
-    error.value = (e as Error).message;
+    if (e instanceof HttpError && e.transient && !disposed) {
+      const delay =
+        Math.min(30000, 1500 * 2 ** failures++) + Math.random() * 1000;
+      retry = window.setTimeout(resume, delay);
+    } else {
+      draft.pending = false;
+      if (e instanceof HttpError && e.status === 422) draft.token = "";
+      error.value = (e as Error).message;
+    }
   } finally {
     busy.value = false;
   }
 }
+resume();
 </script>
 <template>
   <p v-if="!storage" class="warn">
     Не закрывайте вкладку. Сохранение отключено.
   </p>
   <p v-if="data.state !== 'open'" class="warn">Приём ответов закрыт.</p>
+  <p v-if="s.pending" role="status" class="warn">
+    {{
+      busy
+        ? "Отправляем анкету…"
+        : "Анкета ждёт отправки. Повторим автоматически при восстановлении связи."
+    }}
+  </p>
+  <p v-else-if="s.sent && step === summary" role="status">Ответы приняты</p>
+  <p v-if="error" class="warn" role="alert">{{ error }}</p>
   <template v-if="step === -1">
     <Intro :labels="data.labels" />
     <div class="line">
@@ -231,7 +295,7 @@ async function submit() {
       <button
         class="primary"
         @click="submit"
-        :disabled="busy || data.state !== 'open'"
+        :disabled="busy || (!s.pending && data.state !== 'open')"
       >
         {{
           busy
@@ -244,7 +308,6 @@ async function submit() {
       <button class="quiet" @click="go(summary)">
         Посмотреть портрет до отправки
       </button>
-      <p class="warn" role="alert">{{ error }}</p>
     </template></template
   >
   <Portrait v-else :data="data" @back="go(total)" @cloud="$emit('cloud')" />

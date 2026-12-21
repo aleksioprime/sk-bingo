@@ -496,3 +496,22 @@ def test_delete_completed_run(login):
         ).raise_for_status()
         assert history() == []
         assert launch(c, author, slug)["code"] != code
+
+
+def test_launch_retry_and_stale_tabs(login):
+    with TestClient(app) as c:
+        auth = login(c)
+        template = "launch-" + uuid4().hex[:8]
+        c.post(
+            "/api/admin", json={"code": template, "content": sample_content()}, headers=auth
+        ).raise_for_status()
+        path = f"/api/admin/{template}/runs"
+        first = {"request_id": uuid4().hex, "expected_active": 0}
+        run = c.post(path, json=first, headers=auth).raise_for_status().json()
+        assert c.post(path, json=first, headers=auth).json() == run
+        second = {"request_id": uuid4().hex, "expected_active": 0}
+        assert c.post(path, json=second, headers=auth).status_code == 409
+        second["expected_active"] = 1
+        extra = c.post(path, json=second, headers=auth).raise_for_status().json()
+        assert extra["join_code"] != run["join_code"]
+        assert c.get("/api/events/" + run["code"]).is_success

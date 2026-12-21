@@ -203,7 +203,7 @@ update();
         <Launch
           v-if="manager && e.state === 'open'"
           :code="e.code"
-          :active="e.runs.some((r) => r.state === 'open')"
+          :active="e.runs.filter((r) => r.state === 'open').length"
         />
         <p v-if="user.is_admin">Организатор · {{ e.owner }}</p>
         <p v-if="e.current">

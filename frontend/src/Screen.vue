@@ -3,7 +3,6 @@ import { layout, options } from "./common";
 import { computed, ref, onUnmounted } from "vue";
 import QRCode from "qrcode";
 import {
-  api,
   code,
   home,
   colors,
@@ -13,13 +12,14 @@ import {
   type Stats,
 } from "./common";
 import Intro from "./Intro.vue";
-const props = defineProps<{ data: Content }>();
+const props = defineProps<{ data: Content; stats?: Stats }>();
 defineEmits(["cloud"]);
 const url = location.origin + home;
 const host = location.host;
 const qr = ref(""),
-  n = ref(0),
-  state = ref(props.data.state),
+  n = computed(() => props.stats?.n ?? 0),
+  ended = ref(false),
+  state = computed(() => (ended.value ? "closed" : props.data.state)),
   i = ref(-1);
 QRCode.toDataURL(url, { width: 640 }).then((img) => (qr.value = img));
 const { all, total } = layout(props.data);
@@ -45,31 +45,16 @@ async function end() {
   error.value = "";
   try {
     await request("/api/runs/" + code, { end: true });
-    state.value = "closed";
+    ended.value = true;
     i.value = -1;
-    poll();
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     ending.value = false;
   }
 }
-function poll() {
-  request<Stats>(api + "/stats")
-    .then((d) => {
-      if (d.revision !== props.data.revision) location.reload();
-      else {
-        n.value = d.n;
-        if (d.state !== "open") state.value = d.state;
-      }
-    })
-    .catch(() => {});
-}
-poll();
-const timer = setInterval(poll, 5000);
 window.addEventListener("keydown", keys);
 onUnmounted(() => {
-  clearInterval(timer);
   window.removeEventListener("keydown", keys);
 });
 </script>

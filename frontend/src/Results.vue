@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import { layout, options } from "./common";
-import { computed, onUnmounted, ref } from "vue";
+import { computed, watch, ref } from "vue";
 import {
-  api,
   colors,
   num,
   palette,
   printPage,
-  request,
   type Content,
   type Stats,
 } from "./common";
 import { sessionFor } from "./session";
-const props = defineProps<{ data: Content; cloud: boolean; screen: boolean }>();
+const props = defineProps<{
+  data: Content;
+  stats?: Stats;
+  cloud: boolean;
+  screen: boolean;
+}>();
 defineEmits(["go"]);
 const { s } = sessionFor(props.data);
-const stats = ref<Stats>(),
+const stats = computed(() => props.stats),
   idx = ref(0),
   page = ref(0),
   info = ref("Собираем ответы…");
@@ -48,31 +51,16 @@ function size(v: number) {
     "px)"
   );
 }
-let polling = false;
-async function refresh() {
-  if (polling) return;
-  polling = true;
-  try {
-    const fresh = await request<Stats>(api + "/stats");
-    if (fresh.revision !== props.data.revision) {
-      location.reload();
-      return;
+watch(
+  stats,
+  (value) => {
+    if (value) {
+      page.value %= pages.value;
+      info.value = "Обновлено в " + new Date().toLocaleTimeString("ru");
     }
-    stats.value = fresh;
-    page.value %= pages.value;
-    info.value =
-      "Обновлено в " +
-      new Date().toLocaleTimeString("ru") +
-      " · каждые 5 секунд";
-  } catch {
-    info.value = "Нет связи. Повторяем запрос…";
-  } finally {
-    polling = false;
-  }
-}
-refresh();
-const timer = setInterval(refresh, 5000);
-onUnmounted(() => clearInterval(timer));
+  },
+  { immediate: true },
+);
 function csv() {
   const lines = [["Вопрос", "Ответ", "Количество"]];
   stats.value?.rows?.forEach((a, i) =>

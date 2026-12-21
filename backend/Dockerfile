@@ -8,4 +8,4 @@ COPY alembic.ini .
 COPY migrations migrations
 COPY app app
 USER 65534
-CMD ["sh","-c","alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log"]
+CMD ["sh","-c","alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log --timeout-graceful-shutdown 10"]
