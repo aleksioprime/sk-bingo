@@ -11,7 +11,7 @@ import httpx
 
 
 async def main(base: str, users: int):
-    code = "load-" + uuid4().hex[:10]
+    template = "load-" + uuid4().hex[:10]
     if not base.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
         raise ValueError("Для удалённого стенда нужен HTTPS")
     credentials = {"login": os.getenv("BINGO_LOGIN", "admin"), "password": os.environ["ADMIN_KEY"]}
@@ -24,12 +24,19 @@ async def main(base: str, users: int):
             httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, verify=context)
             for _ in range(users)
         ]
-        created = (
-            (await client.post("/api/admin", json={"code": code, "listed": False}))
+        created_template = (
+            (await client.post("/api/admin", json={"code": template, "listed": False}))
             .raise_for_status()
             .json()
         )
-        print(code, users, flush=True)
+        assert created_template["code"] == template
+        created = (
+            (await client.post("/api/admin/" + template + "/runs", json={}))
+            .raise_for_status()
+            .json()
+        )
+        code = created["code"]
+        print(template, code, users, flush=True)
         path = "/api/events/" + code
 
         async def batch(name, method, suffix, bodies=None, *, target=path):
@@ -54,7 +61,7 @@ async def main(base: str, users: int):
         try:
             assert (await participants[0].get("/api/events")).status_code == 401
             events = (await client.get("/api/events")).raise_for_status().json()
-            assert all(event["code"] != code for event in events)
+            assert all(event["code"] != template for event in events)
             codes = await batch(
                 "join",
                 "POST",
@@ -100,8 +107,11 @@ async def main(base: str, users: int):
         finally:
             await asyncio.gather(*(p.aclose() for p in participants))
             (
+                await client.post("/api/runs/" + code, json={"end": True, "published": False})
+            ).raise_for_status()
+            (
                 await client.post(
-                    "/api/admin/" + code,
+                    "/api/admin/" + template,
                     json={"state": "archived", "published": False},
                 )
             ).raise_for_status()

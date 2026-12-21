@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, nextTick } from "vue";
+import RunHistory from "./RunHistory.vue";
+import Launch from "./Launch.vue";
 import Editor from "./Editor.vue";
-const editing = ref<Pick<EventInfo, "code" | "n">>(),
+const editing = ref<Pick<EventInfo, "code">>(),
   notice = ref("");
 async function saved(nextCode: string) {
   code.value = nextCode;
@@ -10,7 +12,7 @@ async function saved(nextCode: string) {
   notice.value = "Изменения сохранены · " + nextCode;
   window.scrollTo(0, 0);
 }
-import { request, type Content, type User } from "./common";
+import { request, type Content, type User, type BingoRun } from "./common";
 import { download } from "./download";
 import Exchange from "./Exchange.vue";
 const imported = ref<Content>();
@@ -22,7 +24,7 @@ function openImported(data: Content, replace: boolean) {
   imported.value = data;
   editing.value = replace
     ? list.value.find((e) => e.code === code.value)
-    : { code: "", n: 0 };
+    : { code: "" };
   notice.value = "";
   error.value = "";
   windowTop();
@@ -45,7 +47,7 @@ async function exportJson(target: string) {
 
 type EventInfo = {
   owner: string;
-  join_code: string;
+  runs: BingoRun[];
   title: string;
   current: boolean;
   pinned: boolean;
@@ -53,15 +55,14 @@ type EventInfo = {
   code: string;
   state: string;
   published: boolean;
-  n: number;
 };
-type Entry = { phrase: string; amount: number };
+const session = new URLSearchParams(location.search).get("session") || "";
+let initial = true;
 const props = defineProps<{ user: User }>();
 const manager = !props.user.moderator_for;
 const error = ref(""),
   code = ref(new URLSearchParams(location.search).get("event") || "");
 const list = ref<EventInfo[]>([]),
-  queue = ref<Entry[]>([]),
   newCode = ref(""),
   newListed = ref(true),
   busy = ref(false);
@@ -83,11 +84,17 @@ async function update(path?: string, body?: object) {
     );
 
     list.value = data.events;
+    if (initial && session)
+      code.value =
+        list.value.find((e) => e.runs.some((r) => r.code === session))?.code ||
+        "";
     if (!list.value.some((e) => e.code === code.value))
       code.value = list.value[0]?.code || "";
-    queue.value = code.value
-      ? await request<Entry[]>("/api/admin/" + code.value + "/queue", undefined)
-      : [];
+    if (initial && (session || location.hash === "#history")) {
+      await nextTick();
+      document.getElementById("history")?.scrollIntoView();
+    }
+    initial = false;
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -116,7 +123,6 @@ update();
   <Editor
     v-if="editing && manager"
     :code="editing.code"
-    :has-votes="editing.n > 0"
     @close="closeEditor"
     :imported="imported"
     @saved="saved"
@@ -131,7 +137,7 @@ update();
         class="primary bottom"
         v-if="manager"
         @click="
-          editing = { code: '', n: 0 };
+          editing = { code: '' };
           notice = '';
           error = '';
           windowTop();
@@ -142,7 +148,7 @@ update();
       <Exchange
         v-if="manager"
         :code="code"
-        :can-replace="list.some((e) => e.code === code && e.n === 0)"
+        :can-replace="!!code"
         @import="openImported"
       />
       <form
@@ -153,7 +159,7 @@ update();
         "
       >
         <label
-          >Адрес нового мероприятия (необязательно)<input
+          >Идентификатор нового шаблона (необязательно)<input
             pattern="[a-z0-9][a-z0-9\-]{2,39}"
             placeholder="От 3 до 40 символов, a-z, 0-9 и дефис"
             v-model="newCode"
@@ -165,14 +171,8 @@ update();
         <button class="primary">Создать по шаблону репетиции</button>
       </form>
       <label v-if="list.length"
-        >Мероприятие
-        <select
-          v-model="code"
-          @change="
-            queue = [];
-            update();
-          "
-        >
+        >Шаблон бинго
+        <select v-model="code" @change="update()">
           <option v-for="e in list" :key="e.code" :value="e.code">
             {{
               e.current
@@ -180,7 +180,7 @@ update();
                 : e.state === "archived"
                   ? "Архив · "
                   : ""
-            }}{{ e.title }} · {{ e.code }} · {{ e.n }} анкет
+            }}{{ e.title }} · {{ e.code }} · Сессий {{ e.runs.length }}
           </option>
         </select></label
       >
@@ -190,20 +190,16 @@ update();
         class="box"
       >
         <h3>{{ e.title }}</h3>
-        <p v-if="manager && e.state === 'open'">
-          Код бинго для участников · <b>{{ e.join_code }}</b>
-        </p>
+        <Launch
+          v-if="manager && e.state === 'open'"
+          :code="e.code"
+          :active="e.runs.some((r) => r.state === 'open')"
+        />
         <p v-if="user.is_admin">Организатор · {{ e.owner }}</p>
         <p v-if="e.current">
           <b>Текущее бинго</b> ·
           {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}
         </p>
-        <div class="line">
-          <a :href="'/e/' + e.code" target="_blank">Бинго участника</a
-          ><a v-if="manager" :href="'/e/' + e.code + '/screen'" target="_blank"
-            >Проектор</a
-          ><a :href="'/e/' + e.code + '/results'" target="_blank">Итоги</a>
-        </div>
         <button
           class="primary bottom"
           v-if="manager"
@@ -220,14 +216,14 @@ update();
           Экспорт JSON
         </button>
         <div class="line bottom" v-if="manager">
-          <select v-model="e.state" aria-label="Приём анкет">
-            <option value="open">Приём открыт</option>
-            <option value="closed">Приём закрыт</option>
+          <select v-model="e.state" aria-label="Статус шаблона">
+            <option value="open">Доступен для запуска</option>
+            <option value="closed">Запуск отключён</option>
             <option value="archived">В архиве</option>
           </select>
           <label
-            ><input type="checkbox" v-model="e.published" /> Показывать итоги и
-            облако</label
+            ><input type="checkbox" v-model="e.published" /> Открывать итоги в
+            новых сессиях</label
           >
           <label v-if="e.state !== 'archived'"
             ><input type="checkbox" v-model="e.listed" /> Показывать на
@@ -248,32 +244,14 @@ update();
           </button>
         </div>
       </div>
-      <h3>Фразы на проверке · {{ queue.length }}</h3>
-      <div class="line box" v-for="item in queue" :key="item.phrase">
-        <b>{{ item.phrase }} × {{ item.amount }}</b>
-        <button
-          class="primary"
-          @click="
-            update('/' + code + '/queue', {
-              phrase: item.phrase,
-              approve: true,
-            })
-          "
-        >
-          В облако
-        </button>
-        <button
-          @click="
-            update('/' + code + '/queue', {
-              phrase: item.phrase,
-              approve: false,
-            })
-          "
-        >
-          Пропустить
-        </button>
-      </div>
-    </fieldset></template
-  >
+      <RunHistory
+        v-for="e in list.filter((x) => x.code === code)"
+        :key="e.code"
+        :runs="e.runs"
+        :manager="manager"
+        :selected="session"
+        @refresh="update()"
+      /></fieldset
+  ></template>
   <p role="alert" class="warn">{{ error }}</p>
 </template>

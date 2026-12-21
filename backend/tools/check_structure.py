@@ -8,8 +8,6 @@ from playwright.sync_api import sync_playwright
 
 base = "http://localhost:5196"
 code = "structure-" + uuid4().hex[:8]
-url = base + "/e/" + code
-api = base + "/api/events/" + code
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
     errors = []
@@ -26,7 +24,7 @@ with sync_playwright() as pw:
 
     click("Войти")
     click("Новое бинго с нуля")
-    page.get_by_label("Адрес мероприятия").fill(code)
+    page.get_by_label("Идентификатор шаблона").fill(code)
     page.locator("summary").last.click()
     click("+ Добавить общий вариант")
     click("+ Добавить вопрос")
@@ -46,8 +44,11 @@ with sync_playwright() as pw:
     click("Удалить раунд")
     click("раунд выше")
     page.wait_for_function("document.querySelector('aside img')?.naturalHeight===2136")
-    click("Создать мероприятие")
+    click("Создать шаблон")
     page.get_by_text("Изменения сохранены · " + code).wait_for()
+    run = page.context.request.post(base + "/api/admin/" + code + "/runs", data={}).json()["code"]
+    url = base + "/e/" + run
+    api = base + "/api/events/" + run
     data = httpx.get(api).raise_for_status().json()
     assert data["stories"][1][5] == "Пример для последнего ответа"
     page.goto(url)

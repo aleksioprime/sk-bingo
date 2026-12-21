@@ -89,9 +89,6 @@ if (restricted) {
 } else if (event) loadEvent();
 </script>
 <template>
-  <div class="demo" v-if="(!restricted || user) && event && code === 'demo'">
-    Репетиция · тестовые ответы сохраняются отдельно
-  </div>
   <main>
     <header>
       <img src="/logo.png" alt="Международная гимназия Сколково" />
@@ -115,7 +112,9 @@ if (restricted) {
         </button>
       </nav>
     </header>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">
+      {{ error }} <a v-if="event && !screen" href="/join">Ввести код сессии</a>
+    </p>
     <section v-if="joinPage" class="participant">
       <h1>СК Бинго</h1>
       <Join />
@@ -153,7 +152,7 @@ if (restricted) {
       />
       <footer v-if="!screen" class="line foot">
         <a :href="home + '/screen'">Ведущий</a
-        ><a :href="'/admin?event=' + encodeURIComponent(code)">Модерация</a>
+        ><a :href="'/admin?session=' + encodeURIComponent(code)">Модерация</a>
       </footer>
     </template>
   </main>

@@ -15,40 +15,31 @@ from pydantic import (
 )
 from sqlalchemy import text
 
-from app.auth import Organizer, User, engine, manager, owner, permitted, router
+from app.auth import Organizer, User, engine, manager, owner, permitted, router, template_owner
 from app.content import Content, Input, Labels
 from app.exchange import decode_event, export_event
 
 
 async def create(code, template, listed, owner_id):
-    if template is None:
-        async with engine.connect() as conn:
-            template = await conn.scalar(text("SELECT content FROM events WHERE code='demo'"))
-        if not template:
-            raise HTTPException(409, "Сначала загрузите шаблон репетиции")
-
-    content = Content.model_validate(template)
-    values = {
-        "code": code,
-        "content": content.model_dump_json(),
-        "counts": json.dumps(content.counters()),
-        "listed": listed,
-        "owner_id": owner_id,
-    }
     async with engine.begin() as conn:
-        for _ in range(12):
-            values["join_code"] = str(100000 + secrets.randbelow(900000))
-            created = await conn.scalar(
-                text("""INSERT INTO events(code,content,counts,listed,owner_id,join_code)
-                VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed,:owner_id,:join_code)
-                ON CONFLICT DO NOTHING RETURNING code"""),
-                values,
-            )
-            if created:
-                return {"code": created, "join_code": values["join_code"]}
-            if await conn.scalar(text("SELECT 1 FROM events WHERE code=:code"), {"code": code}):
-                raise HTTPException(409, "Этот адрес уже используется")
-        raise HTTPException(503, "Не удалось подобрать код входа. Повторите создание.")
+        if template is None:
+            template = await conn.scalar(text("SELECT content FROM templates WHERE code='demo'"))
+            if not template:
+                raise HTTPException(409, "Сначала загрузите шаблон репетиции")
+        created = await conn.scalar(
+            text("""INSERT INTO templates(code,content,listed,owner_id)
+            VALUES (:code,cast(:content as jsonb),:listed,:owner_id)
+            ON CONFLICT DO NOTHING RETURNING code"""),
+            {
+                "code": code,
+                "content": Content.model_validate(template).model_dump_json(),
+                "listed": listed,
+                "owner_id": owner_id,
+            },
+        )
+        if not created:
+            raise HTTPException(409, "Этот идентификатор шаблона уже используется")
+        return {"code": created}
 
 
 @asynccontextmanager
@@ -104,7 +95,9 @@ class Join(Input):
 async def join(data: Join):
     async with engine.connect() as conn:
         code = await conn.scalar(
-            text("SELECT code FROM events WHERE join_code=:number AND state='open'"),
+            text(
+                "SELECT code FROM events WHERE join_code=:number AND state='open' AND template_code IS NOT NULL"
+            ),
             {"number": data.join_code},
         )
     if not code:
@@ -117,6 +110,11 @@ class Settings(Input):
     make_current: bool | None = None
     state: Literal["open", "closed", "archived"]
     published: bool
+
+
+class RunSettings(Input):
+    end: bool = False
+    published: bool | None = None
 
 
 class Vote(Input):
@@ -142,7 +140,7 @@ class Decision(Input):
 @api.get("/health")
 async def health():
     async with engine.connect() as conn:
-        await conn.execute(text("SELECT 1 FROM events LIMIT 1"))
+        await conn.execute(text("SELECT 1 FROM templates LIMIT 1"))
     return {"ok": True}
 
 
@@ -155,8 +153,8 @@ def require(row):
 # The organizer's selection wins. Otherwise prefer the newest open event over demo.
 CURRENT = """
 WITH active AS (
-    SELECT code FROM events JOIN users ON users.id=:uid
-    WHERE listed AND state='open' AND (users.is_admin OR events.owner_id=:uid)
+    SELECT code FROM templates JOIN users ON users.id=:uid
+    WHERE listed AND state='open' AND (users.is_admin OR templates.owner_id=:uid)
     ORDER BY (code=selected) DESC NULLS LAST, (code='demo'), created_at DESC, code
     LIMIT 1
 )
@@ -176,8 +174,12 @@ async def directory(user: Organizer):
               coalesce(content->'labels'->>'subtitle', :subtitle) AS subtitle,
               jsonb_array_length(content->'R') AS rounds,
               jsonb_array_length(content->'short') AS questions,
+              (SELECT count(*) FROM events r WHERE r.template_code=templates.code) AS runs,
+              (SELECT count(*) FROM events r WHERE r.template_code=templates.code AND r.state='open') AS active_count,
+              (SELECT r.code FROM events r WHERE r.template_code=templates.code AND r.state='open'
+               ORDER BY r.created_at DESC LIMIT 1) AS active_code,
               code IN (SELECT code FROM active) AS current
-            FROM events WHERE listed AND state IN ('open','closed') AND (:all OR owner_id=:uid)
+            FROM templates WHERE listed AND state IN ('open','closed') AND (:all OR owner_id=:uid)
             ORDER BY current DESC, (state='open') DESC, (code='demo'), created_at DESC, code
         """
             ),
@@ -196,7 +198,9 @@ async def questionnaire(code: str, *, screen: bool):
         row = require(
             (
                 await conn.execute(
-                    text("SELECT content,state,revision,join_code FROM events WHERE code=:code"),
+                    text(
+                        "SELECT content,state,revision,join_code,template_code FROM events WHERE code=:code AND template_code IS NOT NULL"
+                    ),
                     {"code": code},
                 )
             ).first()
@@ -205,7 +209,7 @@ async def questionnaire(code: str, *, screen: bool):
             **Content.model_validate(row.content).model_dump(),
             "state": row.state,
             "revision": row.revision,
-            **({"join_code": row.join_code} if screen else {}),
+            **({"join_code": row.join_code, "template_code": row.template_code} if screen else {}),
         }
 
 
@@ -214,11 +218,31 @@ async def projector(code: str):
     return await questionnaire(code, screen=True)
 
 
-@api.get("/admin/{code}/export", dependencies=[Depends(owner)])
+@api.get("/admin/{code}/content", dependencies=[Depends(template_owner)])
+async def template_content(code: str):
+    async with engine.connect() as conn:
+        row = require(
+            (
+                await conn.execute(
+                    text("SELECT content,state,revision FROM templates WHERE code=:code"),
+                    {"code": code},
+                )
+            ).first()
+        )
+        return {
+            **Content.model_validate(row.content).model_dump(),
+            "state": row.state,
+            "revision": row.revision,
+        }
+
+
+@api.get("/admin/{code}/export", dependencies=[Depends(template_owner)])
 async def download(code: str):
     async with engine.connect() as conn:
         raw = require(
-            await conn.scalar(text("SELECT content FROM events WHERE code=:code"), {"code": code})
+            await conn.scalar(
+                text("SELECT content FROM templates WHERE code=:code"), {"code": code}
+            )
         )
     return JSONResponse(
         export_event(Content.model_validate(raw)),
@@ -235,30 +259,28 @@ async def preview(request: Request):
         raise HTTPException(422, str(exc)) from exc
 
 
-@api.post("/admin/{code}/content", dependencies=[Depends(owner)])
+@api.post("/admin/{code}/content", dependencies=[Depends(template_owner)])
 async def edit_content(code: str, data: Edit):
     async with engine.begin() as conn:
         current = require(
             (
                 await conn.execute(
-                    text("SELECT revision,n FROM events WHERE code=:code FOR UPDATE"),
+                    text("SELECT revision FROM templates WHERE code=:code FOR UPDATE"),
                     {"code": code},
                 )
             ).first()
         )
-        if current.n:
-            raise HTTPException(409, "Уже есть анкеты. Сохраните изменения как новое мероприятие.")
         if current.revision != data.revision:
             raise HTTPException(
                 409, "Коллега уже изменил вопросы. Откройте редактор заново или сохраните копию."
             )
         await conn.execute(
-            text("""UPDATE events SET content=cast(:content AS jsonb),
-            counts=cast(:counts as jsonb), revision=revision+1 WHERE code=:code"""),
+            text(
+                """UPDATE templates SET content=cast(:content AS jsonb), revision=revision+1 WHERE code=:code"""
+            ),
             {
                 "code": code,
                 "content": data.content.model_dump_json(),
-                "counts": json.dumps(data.content.counters()),
             },
         )
     return {"revision": data.revision + 1}
@@ -269,7 +291,7 @@ async def vote(code: str, data: Vote):
     async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
         status = await conn.scalar(
             text("""WITH locked AS MATERIALIZED
-                (SELECT revision FROM events WHERE code=:code FOR UPDATE)
+                (SELECT revision FROM events WHERE code=:code AND template_code IS NOT NULL FOR UPDATE)
                 SELECT CASE WHEN revision=:revision THEN submit_vote(:code,:token,:answers,:phrase)
                 ELSE 412 END FROM locked"""),
             {"code": code, **data.model_dump()},
@@ -298,7 +320,7 @@ async def stats(code: str):
             CASE WHEN published AND n>=10 THEN counts END AS rows,
             CASE WHEN published THEN (SELECT jsonb_object_agg(phrase,amount) FROM phrases
                 WHERE event=:code AND approved) END AS tags
-            FROM events WHERE code=:code"""),
+            FROM events WHERE code=:code AND template_code IS NOT NULL"""),
                     {"code": code},
                 )
             ).first()
@@ -313,16 +335,73 @@ async def stats(code: str):
         }
 
 
+@api.post("/admin/{code}/runs", dependencies=[Depends(template_owner)])
+async def launch(code: str):
+    async with engine.begin() as conn:
+        template = require(
+            (
+                await conn.execute(
+                    text("""SELECT content,state
+            FROM templates WHERE code=:code FOR UPDATE"""),
+                    {"code": code},
+                )
+            ).first()
+        )
+        if template.state != "open":
+            raise HTTPException(409, "Шаблон недоступен для запуска")
+        counts = Content.model_validate(template.content).counters()
+        for _ in range(12):
+            values = {
+                "session": "s-" + secrets.token_hex(12),
+                "join": str(100000 + secrets.randbelow(900000)),
+                "template": code,
+                "counts": json.dumps(counts),
+            }
+            created = await conn.scalar(
+                text("""INSERT INTO events
+                (code,join_code,template_code,content,revision,counts,owner_id,published,listed)
+                SELECT :session,:join,code,content,revision,cast(:counts as jsonb),owner_id,published,false
+                FROM templates WHERE code=:template ON CONFLICT DO NOTHING RETURNING code"""),
+                values,
+            )
+            if created:
+                return {"code": created, "join_code": values["join"]}
+        raise HTTPException(503, "Не удалось подобрать код входа. Повторите запуск.")
+
+
+@api.post("/runs/{code}", dependencies=[Depends(owner)])
+async def update_run(code: str, data: RunSettings):
+    async with engine.begin() as conn:
+        require(
+            await conn.scalar(
+                text("""UPDATE events SET
+            published=coalesce(:published,published),
+            state=CASE WHEN :finish AND state='open' THEN 'closed' ELSE state END,
+            ended_at=CASE WHEN :finish AND state='open' THEN now() ELSE ended_at END
+            WHERE code=:code AND template_code IS NOT NULL RETURNING code"""),
+                {"code": code, "published": data.published, "finish": data.end},
+            )
+        )
+    return {"ok": True}
+
+
 @api.get("/admin")
 async def events(user: User):
     async with engine.connect() as conn:
         rows = await conn.execute(
             text(
                 CURRENT
-                + f"""SELECT code,state,published,n,listed,join_code,{TITLE} AS title,
-        code IN (SELECT code FROM active) AS current,
-        coalesce(code=(SELECT selected FROM users WHERE id=:uid),false) AS pinned, (SELECT login FROM users WHERE id=owner_id) AS owner
-        FROM events WHERE :all OR owner_id=:scope ORDER BY current DESC, (state='archived'), created_at DESC,code"""
+                + f"""SELECT code,state,published,listed,{TITLE} AS title,
+                code IN (SELECT code FROM active) AS current,
+                coalesce(code=(SELECT selected FROM users WHERE id=:uid),false) AS pinned,
+                (SELECT login FROM users WHERE id=owner_id) AS owner,
+                coalesce((SELECT jsonb_agg(jsonb_build_object(
+                    'code',r.code,'join_code',r.join_code,'state',r.state,'n',r.n,
+                    'published',r.published,'started',r.created_at,'ended',r.ended_at,
+                    'revision',r.revision,'title',r.content->'labels'->>'heading')
+                    ORDER BY r.created_at DESC) FROM events r WHERE r.template_code=templates.code),'[]') AS runs
+                FROM templates WHERE :all OR owner_id=:scope
+                ORDER BY current DESC, (state='archived'), created_at DESC,code"""
             ),
             Labels().model_dump()
             | {"uid": user.id, "all": user.is_admin, "scope": user.moderator_for or user.id},
@@ -335,16 +414,21 @@ async def add(data: NewEvent, user: Organizer):
     return await create(data.code, data.content, data.listed, user.id)
 
 
-@api.post("/admin/{code}", dependencies=[Depends(owner)])
+@api.post("/admin/{code}", dependencies=[Depends(template_owner)])
 async def settings(code: str, data: Settings, user: Organizer):
     async with engine.begin() as conn:
         listed = require(
             await conn.scalar(
-                text("""UPDATE events SET state=:state,published=:published,
+                text("""UPDATE templates SET state=:state,published=:published,
                 listed=coalesce(:listed,listed) WHERE code=:code RETURNING listed"""),
                 {"code": code, **data.model_dump()},
             )
         )
+        if data.state != "open" and await conn.scalar(
+            text("SELECT 1 FROM events WHERE template_code=:code AND state='open' LIMIT 1"),
+            {"code": code},
+        ):
+            raise HTTPException(409, "Сначала завершите открытые сессии этого шаблона")
         if data.make_current:
             if not listed or data.state != "open":
                 raise HTTPException(409, "Текущим можно сделать только открытое бинго на главной.")

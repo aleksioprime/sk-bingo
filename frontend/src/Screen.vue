@@ -4,6 +4,7 @@ import { computed, ref, onUnmounted } from "vue";
 import QRCode from "qrcode";
 import {
   api,
+  code,
   home,
   colors,
   num,
@@ -28,13 +29,38 @@ function keys(e: KeyboardEvent) {
   if (e.key === "ArrowRight" && i.value < total + 1) i.value++;
   if (e.key === "ArrowLeft" && i.value > -1) i.value--;
 }
+const ending = ref(false),
+  error = ref("");
+async function end() {
+  if (
+    ending.value ||
+    !confirm(
+      "Завершить сессию " +
+        props.data.join_code +
+        "? Код перестанет действовать. Результаты сохранятся.",
+    )
+  )
+    return;
+  ending.value = true;
+  error.value = "";
+  try {
+    await request("/api/runs/" + code, { end: true });
+    state.value = "closed";
+    i.value = -1;
+    poll();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    ending.value = false;
+  }
+}
 function poll() {
   request<Stats>(api + "/stats")
     .then((d) => {
       if (d.revision !== props.data.revision) location.reload();
       else {
         n.value = d.n;
-        state.value = d.state;
+        if (d.state !== "open") state.value = d.state;
       }
     })
     .catch(() => {});
@@ -106,6 +132,19 @@ onUnmounted(() => {
       Облако →
     </button>
   </div>
+  <div class="line bottom">
+    <a :href="'/admin?session=' + code + '#history'">История и модерация</a>
+    <button
+      class="small"
+      v-if="state === 'open'"
+      @click="end"
+      :disabled="ending"
+    >
+      Завершить сессию
+    </button>
+    <b v-else>Сессия завершена</b>
+  </div>
+  <p v-if="error" role="alert" class="warn">{{ error }}</p>
 </template>
 
 <style scoped>

@@ -22,6 +22,14 @@ def sample_content():
     }
 
 
+def launch(client, headers, template):
+    return (
+        client.post("/api/admin/" + template + "/runs", json={}, headers=headers)
+        .raise_for_status()
+        .json()
+    )
+
+
 def test_session(login):
     content = sample_content()
     with TestClient(app) as c:
@@ -34,6 +42,8 @@ def test_session(login):
         assert c.post(root, json={"code": code}, headers=mod).status_code == 403
         assert c.post(root, json={"code": code, "content": content}, headers=auth).is_success
         assert c.get("/api/me", headers=auth).json()["is_admin"]
+        code = launch(c, auth, code)["code"]
+        path = "/api/events/" + code
         vote = {"token": uuid4().hex, "answers": [0] * 16, "phrase": "  ОБЩИЕ   дела "}
         for extra in [
             {"answers": [0] * 20},
@@ -55,7 +65,9 @@ def test_session(login):
             url + "/queue", headers=mod, json={"phrase": "общие дела", "approve": True}
         ).is_success
         assert c.get(path + "/stats").json()["tags"] == {"общие дела": 10}
-        assert c.post(url, headers=auth, json={"state": "closed", "published": False}).is_success
+        assert c.post(
+            "/api/runs/" + code, headers=auth, json={"end": True, "published": False}
+        ).is_success
         assert c.post(path + "/vote", json=vote).is_success
         assert c.post(path + "/vote", json=vote | {"token": uuid4().hex}).status_code == 409
         stats = c.get(path + "/stats").json()
@@ -72,7 +84,8 @@ def test_editor(login):
         assert c.post(
             "/api/admin", json={"code": code, "content": sample_content()}, headers=auth
         ).is_success
-        content = c.get(path).json()
+        assert c.get(path).status_code == 404
+        content = c.get(url, headers=auth).json()
         assert content.pop("revision") == 1
         del content["state"]
         content["R"][0]["custom"][0] = ["a", "b", "c", "d", "e"]
@@ -93,18 +106,25 @@ def test_editor(login):
             )
         assert c.post(url, headers=auth, json=edit).json() == {"revision": 2}
         assert c.post(url, headers=auth, json=edit).status_code == 409
+        path = "/api/events/" + launch(c, auth, code)["code"]
         saved = c.get(path).json()
         assert saved == {**content, "revision": 2, "state": "open"}
         assert c.get(path + "/stats").json()["revision"] == 2
         vote = {"answers": [0] * 16, "token": uuid4().hex}
         assert c.post(path + "/vote", json=vote).status_code == 412
         assert c.post(path + "/vote", json=vote | {"revision": 2}).is_success
-        assert c.post(url, headers=auth, json=edit | {"revision": 2}).status_code == 409
+        updated = content | {"reflection": "Изменено"}
+        assert c.post(url, headers=auth, json={"revision": 2, "content": updated}).is_success
+        assert c.get(path).json() == saved
+        newer = "/api/events/" + launch(c, auth, code)["code"]
+        assert c.get(newer).json()["reflection"] == "Изменено"
+        assert c.get(newer + "/stats").json()["n"] == 0
         copy = code + "-copy"
         assert c.post(
             "/api/admin", headers=auth, json={"code": copy, "content": content}
         ).is_success
         assert c.get(path + "/stats").json()["n"] == 1
+        copy = launch(c, auth, copy)["code"]
         assert c.get("/api/events/" + copy + "/stats").json()["n"] == 0
         assert c.get("/api/events/" + copy).json()["R"] == content["R"]
 
@@ -144,6 +164,7 @@ def test_dynamic_structure(login):
         for changes in [{"opts": ["a"]}, {"excluded": [0, 6]}, {"q": []}, {"custom": [None]}]:
             assert edit({"R": [content["R"][0] | changes, *content["R"][1:]]}).status_code == 422
         assert edit({}).is_success
+        path = "/api/events/" + launch(c, auth, code)["code"]
         for a in [[1, 5, 0, 2], [1, 6, 2], [1, 5], [2, 0, 0]]:
             assert (
                 c.post(
@@ -181,7 +202,7 @@ def test_directory(login):
                 json={"code": code, "listed": code != hidden, "content": content},
                 headers=auth,
             ).raise_for_status()
-        assert c.get("/api/events/" + hidden).is_success
+        assert c.get("/api/events/" + hidden).status_code == 404
         assert hidden not in [r["code"] for r in directory()]
         assert directory()[0]["code"] == second
         assert change(first, selected, mod).status_code == 403
@@ -191,6 +212,9 @@ def test_directory(login):
         assert sum(r["current"] for r in rows) == 1
         assert rows[0] == {
             "current": True,
+            "runs": 0,
+            "active_count": 0,
+            "active_code": None,
             "code": first,
             "rounds": 5,
             "questions": 20,
@@ -241,15 +265,24 @@ def test_accounts(login):
             assert [r["code"] for r in c.get("/api/admin", headers=headers).json()["events"]] == [
                 name
             ]
-        assert c.get("/api/events/" + first).is_success
+        assert c.post("/api/admin/" + first + "/runs", headers=other, json={}).status_code == 403
+        run = launch(c, author, first)["code"]
+        assert c.get("/api/events/" + run).is_success
         assert c.post(
-            "/api/events/" + first + "/vote", json={"token": uuid4().hex, "answers": [0] * 16}
+            "/api/events/" + run + "/vote", json={"token": uuid4().hex, "answers": [0] * 16}
         ).is_success
         path = "/api/admin/" + first
-        for suffix in ["/queue", "/export", "/screen"]:
-            assert c.get(path + suffix, headers=other).status_code == 403
-            assert c.get(path + suffix, headers=author).is_success
-            assert c.get(path + suffix, headers=admin).is_success
+        run_path = "/api/admin/" + run
+        assert c.post("/api/runs/" + run, headers=other, json={"end": True}).status_code == 403
+        for target in [
+            run_path + "/queue",
+            path + "/export",
+            path + "/content",
+            run_path + "/screen",
+        ]:
+            assert c.get(target, headers=other).status_code == 403
+            assert c.get(target, headers=author).is_success
+            assert c.get(target, headers=admin).is_success
         options = {"state": "open", "published": True, "make_current": True}
         assert c.post(path, headers=other, json=options).status_code == 403
         assert (
@@ -260,7 +293,7 @@ def test_accounts(login):
         )
         assert (
             c.post(
-                path + "/queue", headers=other, json={"phrase": "тест", "approve": True}
+                run_path + "/queue", headers=other, json={"phrase": "тест", "approve": True}
             ).status_code
             == 403
         )
@@ -308,7 +341,10 @@ def test_join_codes(login, monkeypatch):
         def join(number):
             return c.post("/api/join", json={"join_code": number})
 
-        first = create()
+        template = create()
+        assert "join_code" not in template
+        slug = template["code"]
+        first = launch(c, auth, slug)
         code = first["code"]
         number = first["join_code"]
         assert len(number) == 6 and number.isdigit() and int(number) >= 100000
@@ -318,7 +354,10 @@ def test_join_codes(login, monkeypatch):
         path = "/api/admin/" + code
         assert c.get(path + "/screen").status_code == 401
         assert c.get(path + "/screen", headers=auth).json()["join_code"] == number
-        assert "join_code" not in c.get(path + "/export", headers=auth).json()
+        assert (
+            "join_code"
+            not in c.get("/api/admin/" + slug + "/export", headers=auth).raise_for_status().json()
+        )
         for bad in ["12", "12345a", "1234567", 123456, "１２３４５６"]:
             assert join(bad).status_code == 422
         assert join("000000").status_code == 404
@@ -326,16 +365,54 @@ def test_join_codes(login, monkeypatch):
             c.post("/api/admin", json=payload | {"join_code": number}, headers=auth).status_code
             == 422
         )
-        assert c.post("/api/admin", json=payload | {"code": code}, headers=auth).status_code == 409
-        for state in ["closed", "archived", "open"]:
-            c.post(path, headers=auth, json={"state": state, "published": True}).raise_for_status()
-            assert join(number).status_code == (200 if state == "open" else 404)
+        assert c.post("/api/admin", json=payload | {"code": slug}, headers=auth).status_code == 409
+        assert (
+            c.post(
+                "/api/admin/" + slug, json={"state": "archived", "published": False}, headers=auth
+            ).status_code
+            == 409
+        )
         import secrets
 
         randbelow = secrets.randbelow
         picks = iter([int(number) - 100000])
         monkeypatch.setattr(secrets, "randbelow", lambda n: next(picks, randbelow(n)))
-        second = create()
+        second = launch(c, auth, slug)
         assert second["join_code"] != number and second["code"] != code
         assert join(number).json() == {"code": code}
         assert join(second["join_code"]).json() == {"code": second["code"]}
+
+        other = second["code"]
+        vote = {"token": uuid4().hex, "answers": [0] * 16, "phrase": "первая группа"}
+        for run in (code, other):
+            target = "/api/events/" + run
+            assert c.get(target + "/stats").json()["n"] == 0
+            c.post(target + "/vote", json=vote).raise_for_status()
+            assert c.get(target + "/stats").json()["n"] == 1
+        c.post(
+            path + "/queue", headers=auth, json={"phrase": "первая группа", "approve": True}
+        ).raise_for_status()
+        assert c.get("/api/events/" + code + "/stats").json()["tags"] == {"первая группа": 1}
+        assert c.get("/api/events/" + other + "/stats").json()["tags"] == {}
+        c.post("/api/runs/" + code, headers=auth, json={"end": True}).raise_for_status()
+        assert join(number).status_code == 404
+        assert (
+            c.post("/api/events/" + code + "/vote", json=vote | {"token": uuid4().hex}).status_code
+            == 409
+        )
+        assert c.post("/api/runs/" + code, headers=auth, json={"state": "open"}).status_code == 422
+        assert join(second["join_code"]).json() == {"code": other}
+        assert (
+            c.post(
+                "/api/admin/" + slug + "/runs", headers=login(c, "moderator"), json={}
+            ).status_code
+            == 403
+        )
+        history = next(
+            e["runs"]
+            for e in c.get("/api/admin", headers=auth).json()["events"]
+            if e["code"] == slug
+        )
+        assert [r["code"] for r in history] == [other, code]
+        assert history[1]["ended"] and history[1]["state"] == "closed" and history[1]["n"] == 1
+        assert history[0]["state"] == "open" and not history[0]["ended"]

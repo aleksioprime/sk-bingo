@@ -22,6 +22,17 @@ export interface Round {
 export function options(r: Round, i: number) {
   return r.custom[i] ?? r.opts;
 }
+export interface BingoRun {
+  code: string;
+  join_code: string;
+  state: string;
+  published: boolean;
+  n: number;
+  revision: number;
+  title: string;
+  started: string;
+  ended: string | null;
+}
 export interface Content {
   join_code?: string;
   revision: number;

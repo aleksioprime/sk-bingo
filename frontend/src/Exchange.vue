@@ -68,7 +68,7 @@ async function preview(replace: boolean) {
       source.value,
     );
     const current = replace
-      ? await request<Content>("/api/events/" + props.code)
+      ? await request<Content>("/api/admin/" + props.code + "/content")
       : { revision: 1, state: "open" };
     emit(
       "import",
@@ -141,8 +141,8 @@ async function preview(replace: boolean) {
         </button>
       </div>
       <p class="muted">
-        Замена доступна только до первой анкеты. Перед сохранением проверьте
-        готовые фразы для облака, они показываются без модерации.
+        Замена шаблона не меняет ранее запущенные сессии. Перед сохранением
+        проверьте готовые фразы для облака, они показываются без модерации.
       </p>
     </fieldset>
   </details>

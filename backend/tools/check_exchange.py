@@ -32,8 +32,8 @@ with sync_playwright() as pw:
     page.locator("input[type=file]").set_input_files(exported.value.path())
     click("Проверить и открыть как новое")
     page.wait_for_selector("aside img")
-    page.get_by_label("Адрес мероприятия").fill(code)
-    click("Создать мероприятие")
+    page.get_by_label("Идентификатор шаблона").fill(code)
+    click("Создать шаблон")
     page.get_by_text("Изменения сохранены · " + code).wait_for()
     with page.expect_download() as copied:
         click("Экспорт JSON")

@@ -2,7 +2,11 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import { request } from "./common";
 
+import Launch from "./Launch.vue";
 type Entry = {
+  active_code: string | null;
+  active_count: number;
+  runs: number;
   code: string;
   state: "open" | "closed";
   published: boolean;
@@ -53,10 +57,8 @@ function count(n: number, one: string, few: string, many: string) {
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <div v-else-if="!loading && !entries.length" class="box">
-      <h2>Пока нет мероприятий</h2>
-      <p>
-        Если у вас есть ссылка или QR-код от ведущего, откройте бинго по ним.
-      </p>
+      <h2>Пока нет шаблонов</h2>
+      <p>Создайте шаблон с нуля или загрузите вопросы из JSON.</p>
       <a href="/admin">Создать бинго</a>
     </div>
     <ul>
@@ -71,10 +73,10 @@ function count(n: number, one: string, few: string, many: string) {
               e.current
                 ? "Текущее бинго"
                 : e.state === "open"
-                  ? "Приём открыт"
-                  : "Приём закрыт"
+                  ? "Шаблон"
+                  : "Запуск отключён"
             }}</strong>
-            <span>{{ e.code === "demo" ? "Репетиция" : "#" + e.code }}</span>
+            <span>{{ e.code === "demo" ? "Пример" : "#" + e.code }}</span>
           </div>
           <p class="occasion">{{ e.occasion }}</p>
           <h2>{{ e.title }}</h2>
@@ -83,17 +85,26 @@ function count(n: number, one: string, few: string, many: string) {
             {{ count(e.rounds, "раунд", "раунда", "раундов") }} ·
             {{ count(e.questions, "вопрос", "вопроса", "вопросов") }}
           </p>
+          <p v-if="e.runs">
+            Сессий · {{ e.runs }}
+            <span v-if="e.active_count"> · Открыто {{ e.active_count }}</span>
+          </p>
           <div class="actions">
-            <template v-if="e.state === 'open'">
-              <a class="start" :href="'/e/' + e.code">Запустить бинго</a>
-              <a class="project" :href="'/e/' + e.code + '/screen'"
-                >Экран ведущего</a
-              >
-            </template>
-            <a v-if="e.published" :href="'/e/' + e.code + '/results'">Итоги</a>
-            <span v-else-if="e.state === 'closed'"
-              >Итоги пока не опубликованы</span
+            <Launch
+              v-if="e.state === 'open'"
+              :code="e.code"
+              :active="!!e.active_count"
+            />
+            <a
+              v-if="e.active_code"
+              class="project"
+              :href="'/e/' + e.active_code + '/screen'"
+              >{{
+                e.active_count > 1 ? "Последняя сессия" : "Продолжить сессию"
+              }}</a
             >
+            <a :href="'/admin?event=' + e.code + '#history'">История сессий</a>
+            <a :href="'/admin?event=' + e.code">Настройки</a>
           </div>
         </div>
         <div v-if="e.current" aria-hidden="true" class="ticket">
@@ -174,7 +185,7 @@ li {
   border-radius: 20px;
 }
 .current strong,
-.current .actions .start,
+.current .actions :deep(.start),
 .mark {
   background: #e2fb60;
   color: #371168;
@@ -213,7 +224,7 @@ h2 {
 .actions .project {
   text-decoration: none;
 }
-.actions .start {
+.actions :deep(.start) {
   background: var(--p);
   color: white;
 }
@@ -256,7 +267,8 @@ h2 {
   }
 }
 @media (max-width: 520px) {
-  .actions a {
+  .actions a,
+  .actions :deep(.start) {
     text-align: center;
     width: 100%;
   }

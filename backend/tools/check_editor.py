@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(key)
     page.get_by_text("Войти").click()
-    page.get_by_label("Адрес нового мероприятия").fill(code)
+    page.get_by_label("Идентификатор нового шаблона").fill(code)
     page.get_by_role("button", name="Создать по шаблону репетиции").click()
     page.locator("select").first.locator(f'option[value="{code}"]').wait_for(state="attached")
     edit = page.get_by_text("Редактировать вопросы и карточки")
@@ -36,24 +36,29 @@ with sync_playwright() as pw:
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     page.get_by_text("Сохранить изменения").click()
     page.get_by_text("Изменения сохранены", exact=False).wait_for()
+    run = page.context.request.post(base + "/api/admin/" + code + "/runs", data={}).json()["code"]
     player = browser.new_page()
-    player.goto(base + "/e/" + code)
+    player.goto(base + "/e/" + run)
     player.locator(".row button").first.click()
     player.get_by_text("Тестовая формулировка").wait_for()
     player.get_by_text("Пример ответа", exact=False).click()
-    data = httpx.get(base + "/api/events/" + code).json()
+    data = httpx.get(base + "/api/events/" + run).json()
     assert data["revision"] == 2 and data["labels"]["period"] == "2027"
     assert data["stories"][0][0] == "Строка для проверки"
     assert data["R"][0]["custom"][1] is None
     httpx.post(
-        base + "/api/events/" + code + "/vote",
+        base + "/api/events/" + run + "/vote",
         json={"token": uuid4().hex, "revision": 2, "answers": [0] * 16},
     ).raise_for_status()
     page.get_by_text("Обновить", exact=True).click()
     edit.click()
-    page.get_by_label("Адрес копии").fill(code + "-copy")
+    page.get_by_label("Сохранить как новый шаблон").check()
+    page.get_by_label("Идентификатор копии").fill(code + "-copy")
     page.get_by_text("Создать копию").click()
     page.get_by_text("Изменения сохранены · " + code + "-copy").wait_for()
-    assert httpx.get(base + "/api/events/" + code + "-copy/stats").json()["n"] == 0
+    copied = page.context.request.post(base + "/api/admin/" + code + "-copy/runs", data={}).json()[
+        "code"
+    ]
+    assert httpx.get(base + "/api/events/" + copied + "/stats").json()["n"] == 0
     browser.close()
     print("Editor, preview, mobile layout and copy verified")

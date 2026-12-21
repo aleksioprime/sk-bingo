@@ -22,7 +22,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     page.wait_for_selector(".catalog .start")
     api.cookies.update({c["name"]: c["value"] for c in page.context.cookies()})
     assert not any("/api/events/" in url for url in calls)
-    content = api.get("/api/events/demo").raise_for_status().json()
+    content = api.get("/api/admin/demo/content").raise_for_status().json()
     del content["state"], content["revision"]
     content["labels"]["heading"] = "Проверка каталога"
     url = "/api/admin/" + code
@@ -32,7 +32,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     try:
         page.reload()
         page.wait_for_selector(".catalog .start")
-        assert not page.locator(f'a[href="/e/{code}"]').count()
+        assert not page.locator(f'a[href="/admin?event={code}"]').count()
         page.goto(base + "/admin?event=" + code)
         page.locator(".box").filter(has_text="Экспорт JSON").get_by_label(
             "Показывать на главной"
@@ -42,20 +42,28 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
         page.get_by_role("link", name="Все бинго").click()
         page.locator(".current h2").filter(has_text="Проверка каталога").wait_for()
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        assert page.locator(".current .start").get_attribute("href") == "/e/" + code
         page.locator(".current .start").click()
-        page.wait_for_selector(".row")
-        assert page.url == base + "/e/" + code
+        page.wait_for_selector(".qr")
+        first = page.url
+        number = page.locator(".join-code").inner_text()
         page.get_by_role("link", name="Все бинго").click()
         page.locator(".current .project").click()
         page.wait_for_selector(".qr")
-        assert page.url == base + "/e/" + code + "/screen"
-        api.post(url, json={"state": "closed", "published": True}).raise_for_status()
-        page.goto(base)
-        card = page.locator("li.closed").filter(has_text="Проверка каталога")
-        card.get_by_role("link", name="Итоги").wait_for()
-        assert not card.locator(".start").count()
-        print("Directory, selection, participant, projector and closed event verified")
+        assert page.url == first and page.locator(".join-code").inner_text() == number
+        page.on("dialog", lambda d: d.accept())
+        page.get_by_text("Завершить сессию", exact=True).click()
+        page.get_by_text("Сессия завершена", exact=True).wait_for()
+        page.get_by_role("link", name="Все бинго").click()
+        page.locator(".current .start").click()
+        page.wait_for_selector(".qr")
+        assert page.url != first and page.locator(".join-code").inner_text() != number
+        page.get_by_text("История и модерация").click()
+        page.wait_for_selector(".history-list")
+        assert page.locator(".history-list button").count() == 2
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.get_by_text("Завершить сессию", exact=True).click()
+        page.locator(".history-list button").filter(has_text="Идёт").wait_for(state="detached")
+        print("Directory, selection, independent sessions, resume, history and closing verified")
     finally:
         api.post(url, json={"state": "archived", "published": False}).raise_for_status()
         browser.close()

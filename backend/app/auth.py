@@ -93,14 +93,24 @@ def administrator(user: User):
 
 
 async def permitted(code: str, user: User):
+    async with engine.connect() as conn:
+        if not await conn.scalar(
+            text("""SELECT 1 FROM events WHERE template_code IS NOT NULL AND code=:code
+                AND (:all OR owner_id=:uid)"""),
+            {"code": code, "all": user.is_admin, "uid": user.moderator_for or user.id},
+        ):
+            raise HTTPException(403, "Нет доступа к этой сессии")
+
+
+async def template_owner(user: Organizer, code: str):
     if user.is_admin:
         return
     async with engine.connect() as conn:
         if not await conn.scalar(
-            text("SELECT 1 FROM events WHERE code=:code AND owner_id=:uid"),
-            {"code": code, "uid": user.moderator_for or user.id},
+            text("SELECT 1 FROM templates WHERE code=:code AND owner_id=:uid"),
+            {"code": code, "uid": user.id},
         ):
-            raise HTTPException(403, "Нет доступа к этому бинго")
+            raise HTTPException(403, "Нет доступа к этому шаблону")
 
 
 async def owner(user: Organizer, code: str):

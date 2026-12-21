@@ -16,7 +16,6 @@ import { cardPNG } from "./portrait";
 
 const props = defineProps<{
   code: string;
-  hasVotes: boolean;
   imported?: Content;
 }>();
 const emit = defineEmits<{ close: []; saved: [code: string] }>();
@@ -28,7 +27,7 @@ const j = ref(0),
   k = ref(0),
   v = ref(0);
 const listed = ref(true);
-const copy = ref(props.hasVotes || !props.code),
+const copy = ref(!props.code),
   newCode = ref("");
 const index = computed(() => startOf(data.value!, j.value) + k.value);
 const round = computed(() => data.value!.R[j.value]);
@@ -210,7 +209,7 @@ async function save() {
     !/^[a-z0-9][a-z0-9-]{2,39}$/.test(newCode.value)
   ) {
     error.value =
-      "Для адреса используйте 3–40 строчных латинских букв, цифр или дефисов.";
+      "Для идентификатора используйте 3–40 строчных латинских букв, цифр или дефисов.";
     return;
   }
   busy.value = true;
@@ -242,7 +241,7 @@ if (props.imported) {
   data.value = blankEvent();
   initial.value = JSON.stringify(data.value);
 } else
-  request<Content>("/api/events/" + props.code)
+  request<Content>("/api/admin/" + props.code + "/content")
     .then((d) => {
       data.value = d;
       initial.value = JSON.stringify(d);
@@ -261,16 +260,12 @@ if (props.imported) {
       {{
         code
           ? "Сохранение заменит содержимое «" + code + "»."
-          : "Адрес и код входа создаются автоматически."
+          : "Код входа появится при запуске сессии."
       }}
     </p>
-    <p class="muted" v-if="hasVotes">
-      Уже поступили анкеты. Сохраните изменения как копию, чтобы сохранить
-      прежние вопросы и результаты.
-    </p>
-    <p class="muted" v-else-if="code">
-      После сохранения участники с открытой анкетой должны будут начать заново.
-      Можно сохранить отдельную копию.
+    <p class="muted" v-if="code">
+      Изменения применятся при следующем запуске. Вопросы и результаты уже
+      созданных сессий сохранятся.
     </p>
     <p v-else class="muted">
       Начните с одного вопроса. В каждом раунде можно задать от 2 до 20
@@ -580,8 +575,8 @@ if (props.imported) {
       <p class="warn" role="alert" v-if="error">{{ error }}</p>
       <div class="line">
         <label v-if="code"
-          ><input type="checkbox" :disabled="hasVotes" v-model="copy" />
-          Сохранить как новое мероприятие</label
+          ><input type="checkbox" v-model="copy" /> Сохранить как новый
+          шаблон</label
         >
         <label v-if="copy"
           ><input type="checkbox" v-model="listed" /> Показывать на
@@ -589,8 +584,8 @@ if (props.imported) {
         >
         <input
           v-if="copy"
-          :aria-label="code ? 'Адрес копии' : 'Адрес мероприятия'"
-          placeholder="Адрес ссылки (необязательно)"
+          :aria-label="code ? 'Идентификатор копии' : 'Идентификатор шаблона'"
+          placeholder="Идентификатор шаблона (необязательно)"
           maxlength="40"
           v-model.trim="newCode"
         />
@@ -599,7 +594,7 @@ if (props.imported) {
             busy
               ? "Сохраняем…"
               : !code
-                ? "Создать мероприятие"
+                ? "Создать шаблон"
                 : copy
                   ? "Создать копию"
                   : "Сохранить изменения"

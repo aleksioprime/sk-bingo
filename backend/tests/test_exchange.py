@@ -42,8 +42,13 @@ def test_admin_exchange(login):
         c.post(
             "/api/admin", json={"code": code, "content": content}, headers=auth
         ).raise_for_status()
+        run = (
+            c.post(f"/api/admin/{code}/runs", json={}, headers=auth)
+            .raise_for_status()
+            .json()["code"]
+        )
         c.post(
-            f"/api/events/{code}/vote",
+            f"/api/events/{run}/vote",
             json={"token": uuid4().hex, "answers": [0, 1], "phrase": "личное мнение"},
         ).raise_for_status()
         url = f"/api/admin/{code}/export"
