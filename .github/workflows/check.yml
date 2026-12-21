@@ -1,0 +1,37 @@
+name: Проверка приложения
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: localdb
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:localdb@localhost/postgres
+      ADMIN_KEY: ci-organizer-example
+      MODERATOR_KEY: ci-moderator-example
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - working-directory: backend
+        run: |
+          uv sync --locked
+          uv run ruff check
+          uv run alembic upgrade head
+          uv run python -m pytest
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build

@@ -1,0 +1,23 @@
+{
+ admin off
+}
+:80 {
+ root * /srv
+ encode gzip zstd
+ header {
+  X-Robots-Tag "noindex, nofollow"
+  Referrer-Policy "same-origin"
+  X-Content-Type-Options nosniff
+  Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+ }
+ handle /api/* {
+  request_body {
+   max_size 128KB
+  }
+  reverse_proxy api:8000
+ }
+ handle {
+  try_files {path} /index.html
+  file_server
+ }
+}

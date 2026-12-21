@@ -1,0 +1,84 @@
+"""Run only against a fresh, isolated rehearsal created by this script."""
+
+import asyncio
+import os
+import sys
+import time
+from uuid import uuid4
+
+import httpx
+
+
+async def main(base: str, users: int):
+    code = "load-" + uuid4().hex[:10]
+    admin = {"Authorization": "Bearer " + os.environ["ADMIN_KEY"]}
+    async with httpx.AsyncClient(
+        base_url=base,
+        limits=httpx.Limits(max_connections=users, max_keepalive_connections=users),
+        timeout=30,
+        trust_env=False,
+    ) as client:
+        (await client.post("/api/admin", json={"code": code}, headers=admin)).raise_for_status()
+        print(code, users, flush=True)
+        path = "/api/events/" + code
+
+        async def batch(name, method, suffix, bodies=None):
+            async def one(i):
+                start = time.perf_counter()
+                resp = await client.request(
+                    method, path + suffix, json=bodies[i] if bodies else None
+                )
+                resp.raise_for_status()
+                if bodies:
+                    assert resp.json()["accepted"]
+                return (time.perf_counter() - start) * 1000, resp.json()
+
+            results = await asyncio.gather(*(one(i) for i in range(users)))
+            times = sorted(r[0] for r in results)
+            print(
+                f"{name} p50={times[users // 2]:.0f} p95={times[int(users * 0.95) - 1]:.0f} max={times[-1]:.0f} ms",
+                flush=True,
+            )
+            return [r[1] for r in results]
+
+        try:
+            content = (await batch("open", "GET", ""))[0]
+            counts = [[0] * len(r["opts"]) for r in content["R"][:4] for _ in r["q"]]
+            votes = []
+            for i in range(users):
+                answers = []
+                for j, options in enumerate(counts):
+                    k = (i + j) % len(options)
+                    answers.append(k)
+                    options[k] += 1
+                votes.append(
+                    {
+                        "token": uuid4().hex,
+                        "answers": answers,
+                        "phrase": content["seeds"][0] if i % 2 else "новый кружок",
+                    }
+                )
+            await batch("submit", "POST", "/vote", votes)
+            await batch("retry", "POST", "/vote", votes)
+            for result in await batch("stats", "GET", "/stats"):
+                assert result["rows"] == counts and result["n"] == users
+                assert result["tags"] == {content["seeds"][0]: users // 2}
+            queue = (
+                (await client.get("/api/admin/" + code + "/queue", headers=admin))
+                .raise_for_status()
+                .json()
+            )
+            assert queue == [{"phrase": "новый кружок", "amount": users - users // 2}]
+            print("All counts and moderation verified")
+        finally:
+            (
+                await client.post(
+                    "/api/admin/" + code,
+                    headers=admin,
+                    json={"state": "archived", "published": False},
+                )
+            ).raise_for_status()
+
+
+if __name__ == "__main__":
+    asyncio.run(main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 200))

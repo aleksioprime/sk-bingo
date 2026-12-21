@@ -1,0 +1,100 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import { stories, cardPNG } from "./portrait";
+import { colors, num, printPage, type Content } from "./common";
+import { useSession } from "./session";
+const props = defineProps<{ data: Content }>();
+defineEmits(["back", "cloud"]);
+const { s } = useSession();
+const options = computed(() =>
+  props.data.themes.map((_, j) => stories(s.a as number[], j, props.data)),
+);
+const lines = computed(() =>
+  options.value.map(
+    (opts, j) => opts.find((o) => o.i === s.choice[j]) || opts[0],
+  ),
+);
+const logo = new Image(),
+  city = new Image(),
+  ready = ref(false);
+logo.src = "/logo.png";
+city.src = "/city.webp";
+Promise.all([logo.decode(), city.decode()])
+  .then(() => (ready.value = true))
+  .catch(() => (ready.value = true));
+const png = computed(() =>
+  ready.value ? cardPNG(props.data, lines.value, s, logo, city) : "",
+);
+</script>
+<template>
+  <div class="line bottom">
+    <h2>Мои итоги</h2>
+    <button class="small" @click="$emit('back')">Назад</button>
+  </div>
+  <div class="portrait">
+    <div>
+      <img
+        v-if="png"
+        id="pic"
+        :src="png"
+        :alt="
+          lines
+            .slice(0, s.hideBonus ? 4 : 5)
+            .map((x) => x.t)
+            .join(' ')
+        "
+      />
+    </div>
+    <div>
+      <a v-if="png" id="download" :href="png" download="Moi_100_dney.png"
+        >Сохранить карточку · PNG</a
+      >
+      <p class="muted">
+        Если картинка открылась в новой вкладке, удерживайте её, чтобы сохранить
+        в фото.
+      </p>
+      <label
+        ><input type="checkbox" style="width: auto" v-model="s.hideBonus" />
+        Скрыть бонус</label
+      >
+      <label
+        v-for="(t, j) in data.themes"
+        :key="t"
+        class="picker"
+        :style="colors(j)"
+        >{{ t }}
+        <select
+          :aria-label="t"
+          :value="lines[j].i"
+          @change="
+            s.choice[j] = Number(($event.target as HTMLSelectElement).value)
+          "
+          :disabled="options[j].length < 2"
+        >
+          <option v-for="o in options[j]" :key="o.i" :value="o.i">
+            {{ o.i < 0 ? "Итог раунда" : num(o.i) + " · " + data.short[o.i] }}
+          </option>
+        </select></label
+      >
+      <p class="muted">
+        Личная заметка в картинку не входит. Выбор фраз не меняет ответы для
+        общей статистики.
+      </p>
+      <button class="primary" @click="s.sent ? $emit('cloud') : $emit('back')">
+        {{ s.sent ? "К облаку гимназии" : "К отправке ответов" }}
+      </button>
+    </div>
+  </div>
+  <details class="original">
+    <summary>Все мои ответы и личная заметка</summary>
+    <button class="small" @click="printPage">Печать / PDF</button>
+    <div v-for="(r, j) in data.R" :key="j" class="box" :style="colors(j)">
+      <h3>{{ r.title }}</h3>
+      <p v-for="(t, k) in r.q" :key="k">
+        {{ num(j * 4 + k) }} · {{ t }}<br /><b>{{ r.opts[s.a[j * 4 + k]!] }}</b>
+      </p>
+    </div>
+    <p>{{ s.note }}</p>
+    <p>{{ s.tag }}</p>
+  </details>
+</template>

@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { request } from "./common";
+type EventInfo = { code: string; state: string; published: boolean; n: number };
+type Entry = { phrase: string; amount: number };
+const key = ref(""),
+  role = ref(""),
+  error = ref(""),
+  code = ref(new URLSearchParams(location.search).get("event") || "demo");
+const list = ref<EventInfo[]>([]),
+  queue = ref<Entry[]>([]),
+  newCode = ref(""),
+  busy = ref(false);
+async function update(path?: string, body?: object) {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    if (path)
+      await request("/api/admin" + (path === "/" ? "" : path), body, key.value);
+    if (path === "/") {
+      code.value = newCode.value;
+      newCode.value = "";
+    }
+    const data = await request<{ role: string; events: EventInfo[] }>(
+      "/api/admin",
+      undefined,
+      key.value,
+    );
+    role.value = data.role;
+    list.value = data.events;
+    if (!list.value.some((e) => e.code === code.value))
+      code.value = list.value[0]?.code || "";
+    queue.value = code.value
+      ? await request<Entry[]>(
+          "/api/admin/" + code.value + "/queue",
+          undefined,
+          key.value,
+        )
+      : [];
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+function save(row: EventInfo) {
+  update("/" + row.code, { state: row.state, published: row.published });
+}
+function logout() {
+  key.value = "";
+  role.value = "";
+  list.value = [];
+  queue.value = [];
+  error.value = "";
+}
+</script>
+<template>
+  <h2>Управление бинго</h2>
+  <form v-if="!role" @submit.prevent="update()" class="box">
+    <label
+      >Код организатора или модератора<input
+        required
+        type="password"
+        autocomplete="current-password"
+        v-model="key" /></label
+    ><button class="primary" :disabled="busy">Войти</button>
+  </form>
+  <template v-else>
+    <fieldset :disabled="busy">
+      <div class="line">
+        <button @click="update()">Обновить</button
+        ><button @click="logout">Выйти</button>
+      </div>
+      <form
+        v-if="role === 'admin'"
+        class="box"
+        @submit.prevent="update('/', { code: newCode })"
+      >
+        <label
+          >Код нового мероприятия<input
+            required
+            pattern="[a-z0-9][a-z0-9\-]{2,39}"
+            placeholder="От 3 до 40 символов, a-z, 0-9 и дефис"
+            v-model="newCode" /></label
+        ><button class="primary">Создать по шаблону репетиции</button>
+      </form>
+      <label
+        >Мероприятие
+        <select
+          v-model="code"
+          @change="
+            queue = [];
+            update();
+          "
+        >
+          <option v-for="e in list" :key="e.code" :value="e.code">
+            {{ e.code }} · {{ e.n }} анкет
+          </option>
+        </select></label
+      >
+      <div
+        v-for="e in list.filter((x) => x.code === code)"
+        :key="e.code"
+        class="box"
+      >
+        <div class="line">
+          <a :href="'/e/' + e.code" target="_blank">Бинго участника</a
+          ><a :href="'/e/' + e.code + '/screen'" target="_blank">Проектор</a
+          ><a :href="'/e/' + e.code + '/results'" target="_blank">Итоги</a>
+        </div>
+        <div class="line bottom" v-if="role === 'admin'">
+          <select v-model="e.state" aria-label="Приём анкет">
+            <option value="open">Приём открыт</option>
+            <option value="closed">Приём закрыт</option>
+            <option value="archived">В архиве</option>
+          </select>
+          <label
+            ><input type="checkbox" v-model="e.published" /> Показывать итоги и
+            облако</label
+          ><button class="primary" @click="save(e)">Сохранить</button>
+        </div>
+      </div>
+      <h3>Фразы на проверке · {{ queue.length }}</h3>
+      <div class="line box" v-for="item in queue" :key="item.phrase">
+        <b>{{ item.phrase }} × {{ item.amount }}</b>
+        <button
+          class="primary"
+          @click="
+            update('/' + code + '/queue', {
+              phrase: item.phrase,
+              approve: true,
+            })
+          "
+        >
+          В облако
+        </button>
+        <button
+          @click="
+            update('/' + code + '/queue', {
+              phrase: item.phrase,
+              approve: false,
+            })
+          "
+        >
+          Пропустить
+        </button>
+      </div>
+    </fieldset></template
+  >
+  <p role="alert" class="warn">{{ error }}</p>
+</template>
