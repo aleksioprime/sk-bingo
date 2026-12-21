@@ -61,7 +61,7 @@ export const home = "/e/" + encodeURIComponent(code);
 export const api = "/api/events/" + encodeURIComponent(code);
 export async function request<T>(
   path: string,
-  body?: object,
+  body?: object | string,
   key?: string,
 ): Promise<T> {
   const headers: Record<string, string> = {};
@@ -73,9 +73,11 @@ export async function request<T>(
     const response = await fetch(path, {
       headers,
       method: body ? "POST" : "GET",
-      body: JSON.stringify(body),
+      body: typeof body === "string" ? body : JSON.stringify(body),
       signal: controller.signal,
     });
+    if (response.status === 413)
+      throw new Error("Слишком большой файл. Максимум 5 МБ.");
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || "Ошибка сервера");
     return result;

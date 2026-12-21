@@ -18,6 +18,7 @@ const props = defineProps<{
   code: string;
   accessKey: string;
   hasVotes: boolean;
+  imported?: Content;
 }>();
 const emit = defineEmits<{ close: []; saved: [code: string] }>();
 const data = ref<Content>();
@@ -230,7 +231,9 @@ async function save() {
     busy.value = false;
   }
 }
-if (!props.code) {
+if (props.imported) {
+  data.value = props.imported;
+} else if (!props.code) {
   data.value = blankEvent();
   initial.value = JSON.stringify(data.value);
 } else
@@ -248,6 +251,14 @@ if (!props.code) {
   </div>
   <p v-if="!data" role="status">{{ error || "Загружаем вопросы…" }}</p>
   <fieldset v-else class="editor" :disabled="busy">
+    <p class="status" v-if="imported">
+      JSON проверен. {{ data.labels.heading }} ·
+      {{
+        code
+          ? "Сохранение заменит содержимое «" + code + "»."
+          : "Укажите новый код для создания мероприятия."
+      }}
+    </p>
     <p class="muted" v-if="hasVotes">
       Уже поступили анкеты. Сохраните изменения под новым кодом, чтобы сохранить
       прежние вопросы и результаты.

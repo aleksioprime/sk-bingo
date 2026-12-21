@@ -5,12 +5,45 @@ const editing = ref<EventInfo>(),
   notice = ref("");
 async function saved(nextCode: string) {
   code.value = nextCode;
-  editing.value = undefined;
+  closeEditor();
   await update();
   notice.value = "Изменения сохранены · " + nextCode;
   window.scrollTo(0, 0);
 }
-import { request } from "./common";
+import { request, type Content } from "./common";
+import { download } from "./download";
+import Exchange from "./Exchange.vue";
+const imported = ref<Content>();
+function closeEditor() {
+  editing.value = undefined;
+  imported.value = undefined;
+}
+function openImported(data: Content, replace: boolean) {
+  imported.value = data;
+  editing.value = replace
+    ? list.value.find((e) => e.code === code.value)
+    : { code: "", n: 0, state: "open", published: true };
+  notice.value = "";
+  error.value = "";
+  windowTop();
+}
+async function exportJson(target: string) {
+  busy.value = true;
+  error.value = "";
+  try {
+    const data = await request<object>(
+      "/api/admin/" + target + "/export",
+      undefined,
+      key.value,
+    );
+    download("bingo-" + target + ".json", data);
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
+
 type EventInfo = { code: string; state: string; published: boolean; n: number };
 type Entry = { phrase: string; amount: number };
 const key = ref(""),
@@ -86,7 +119,8 @@ function logout() {
     :access-key="key"
     :code="editing.code"
     :has-votes="editing.n > 0"
-    @close="editing = undefined"
+    @close="closeEditor"
+    :imported="imported"
     @saved="saved"
   />
   <template v-else>
@@ -108,6 +142,13 @@ function logout() {
       >
         Новое бинго с нуля
       </button>
+      <Exchange
+        v-if="role === 'admin'"
+        :access-key="key"
+        :code="code"
+        :can-replace="list.some((e) => e.code === code && e.n === 0)"
+        @import="openImported"
+      />
       <form
         v-if="role === 'admin'"
         class="box"
@@ -156,6 +197,13 @@ function logout() {
           "
         >
           Редактировать вопросы и карточки
+        </button>
+        <button
+          class="bottom"
+          v-if="role === 'admin'"
+          @click="exportJson(e.code)"
+        >
+          Экспорт JSON
         </button>
         <div class="line bottom" v-if="role === 'admin'">
           <select v-model="e.state" aria-label="Приём анкет">
