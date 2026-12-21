@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { options } from "./common";
 import { computed, ref, onUnmounted } from "vue";
 import QRCode from "qrcode";
 import {
@@ -26,7 +27,10 @@ function keys(e: KeyboardEvent) {
 }
 function poll() {
   request<Stats>(api + "/stats")
-    .then((d) => (n.value = d.n))
+    .then((d) => {
+      if (d.revision !== props.data.revision) location.reload();
+      else n.value = d.n;
+    })
     .catch(() => {});
 }
 poll();
@@ -40,8 +44,8 @@ onUnmounted(() => {
 <template>
   <div v-if="i < 0" class="wrap">
     <div>
-      <Intro />
-      <h3>Наша среда и культурный код. Трансформация или стабильность?</h3>
+      <Intro :labels="data.labels" />
+      <h3>{{ data.labels.screen }}</h3>
       <p>
         Откройте «Моё бинго» и выбирайте номер на экране. После бонуса отправьте
         ответы.
@@ -58,7 +62,7 @@ onUnmounted(() => {
     </div>
     <h2 class="big">{{ num(i) }}　{{ r.q[i % 4] }}</h2>
     <div class="chips">
-      <b v-for="(o, k) in r.opts" :key="k">{{ k + 1 }} · {{ o }}</b>
+      <b v-for="(o, k) in options(r, i)" :key="k">{{ k + 1 }} · {{ o }}</b>
     </div>
   </div>
   <div v-else class="box">

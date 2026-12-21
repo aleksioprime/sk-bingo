@@ -11,7 +11,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -84,36 +92,85 @@ async def restrict(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid(request, exc):
-    return JSONResponse({"detail": "Проверьте формат данных"}, 422)
+    detail = "Проверьте формат данных"
+    first = exc.errors()[0]
+    if first["type"] == "value_error":
+        detail = str(first["ctx"]["error"])
+    return JSONResponse({"detail": detail}, 422)
 
 
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Option = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Story = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160)]
+
+
 class Round(Input):
-    title: str
-    q: list[str] = Field(min_length=4, max_length=4)
-    opts: list[str]
+    title: Option
+    q: list[Text] = Field(min_length=4, max_length=4)
+    opts: list[Option]
+    custom: list[list[Option] | None] = Field(
+        default_factory=lambda: [None] * 4, min_length=4, max_length=4
+    )
+
+
+class Labels(Input):
+    heading: Option = "Я ПРИ ЧЁМ?"
+    occasion: Option = "Педсовет　/　Первое полугодие"
+    subtitle: Text = "Мои 100 дней в культурном коде гимназии"
+    instructions: Text = (
+        "Вспомните первое полугодие. В первых четырёх раундах можно выбрать «Вне моей роли»."
+    )
+    screen: Text = "Наша среда и культурный код. Трансформация или стабильность?"
+    period: Option = "I ПОЛУГОДИЕ    /    2026"
+    cardTitle: Option = "МОИ 100 ДНЕЙ"
+    cardSubtitle: Option = "в культурном коде гимназии"
+    fallbackTitle: Option = "МОЙ СЛЕДУЮЩИЙ ШАГ"
+    fallbackText: Option = "Что я хочу сохранить и что попробую изменить?"
 
 
 class Content(Input):
     R: list[Round] = Field(min_length=5, max_length=5)
-    short: list[str] = Field(min_length=20, max_length=20)
-    hints: list[str] = Field(min_length=4, max_length=4)
-    seeds: list[str] = Field(min_length=1)
-    themes: list[str] = Field(min_length=5, max_length=5)
-    empty: list[str] = Field(min_length=5, max_length=5)
-    stories: list[list[str]] = Field(min_length=20, max_length=20)
-    reflection: str
-    stem: str
+    short: list[Option] = Field(min_length=20, max_length=20)
+    hints: list[Text] = Field(min_length=4, max_length=4)
+    seeds: list[Option] = Field(min_length=1, max_length=50)
+    themes: list[Option] = Field(min_length=5, max_length=5)
+    empty: list[Option] = Field(min_length=5, max_length=5)
+    stories: list[list[Story]] = Field(min_length=20, max_length=20)
+    reflection: Text
+    stem: Option
+    labels: Labels = Field(default_factory=Labels)
 
-    @field_validator("R")
+    @field_validator("seeds")
     @classmethod
-    def check_options(cls, value):
-        if [len(r.opts) for r in value] != [5, 5, 5, 4, 3]:
-            raise ValueError("Неверное количество вариантов")
-        return value
+    def normalize_seeds(cls, seeds):
+        result = [re.sub(" +", " ", s.lower()) for s in seeds]
+        if any(not re.fullmatch("[а-яё][а-яё –-]{1,43}", s) for s in result):
+            raise ValueError("Для облака нужны фразы из 2–44 знаков кириллицей, без пунктуации.")
+        if len(set(result)) != len(result):
+            raise ValueError("Уберите повторяющиеся фразы для облака.")
+        return result
+
+    @model_validator(mode="after")
+    def check_options(self):
+        for j, (r, count) in enumerate(zip(self.R, (5, 5, 5, 4, 3), strict=True)):
+            for group in [r.opts, *r.custom]:
+                if group is None:
+                    continue
+                if len(group) != count or len({o.casefold() for o in group}) != count:
+                    raise ValueError(f"В раунде {j + 1} должно быть {count} разных вариантов.")
+            for k in range(4):
+                if len(self.stories[j * 4 + k]) != count:
+                    raise ValueError(f"Проверьте тексты карточки для вопроса {j * 4 + k + 1}.")
+        return self
+
+
+class Edit(Input):
+    content: Content
+    revision: int = Field(ge=1)
 
 
 class NewEvent(Input):
@@ -127,8 +184,9 @@ class Settings(Input):
 
 
 class Vote(Input):
+    revision: int = Field(default=1, ge=1)
     token: UUID
-    answers: list[StrictInt] = Field(min_length=16, max_length=16)
+    answers: list[Annotated[StrictInt, Field(ge=0, le=4)]] = Field(min_length=16, max_length=16)
     phrase: str = Field(default="", max_length=44)
 
     @field_validator("phrase")
@@ -164,26 +222,61 @@ async def event(code: str):
         row = require(
             (
                 await conn.execute(
-                    text("SELECT content,state FROM events WHERE code=:code"), {"code": code}
+                    text("SELECT content,state,revision FROM events WHERE code=:code"),
+                    {"code": code},
                 )
             ).first()
         )
-        return {**row.content, "state": row.state}
+        return {
+            **Content.model_validate(row.content).model_dump(),
+            "state": row.state,
+            "revision": row.revision,
+        }
+
+
+@api.post("/admin/{code}/content", dependencies=[Depends(manager)])
+async def edit_content(code: str, data: Edit):
+    async with engine.begin() as conn:
+        current = require(
+            (
+                await conn.execute(
+                    text("SELECT revision,n FROM events WHERE code=:code FOR UPDATE"),
+                    {"code": code},
+                )
+            ).first()
+        )
+        if current.n:
+            raise HTTPException(409, "Уже есть анкеты. Сохраните изменения как новое мероприятие.")
+        if current.revision != data.revision:
+            raise HTTPException(
+                409, "Коллега уже изменил вопросы. Откройте редактор заново или сохраните копию."
+            )
+        await conn.execute(
+            text("""UPDATE events SET content=cast(:content AS jsonb),
+            revision=revision+1 WHERE code=:code"""),
+            {"code": code, "content": data.content.model_dump_json()},
+        )
+    return {"revision": data.revision + 1}
 
 
 @api.post("/events/{code}/vote")
 async def vote(code: str, data: Vote):
     async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as conn:
         status = await conn.scalar(
-            text("SELECT submit_vote(:code,:token,:answers,:phrase)"),
+            text("""WITH locked AS MATERIALIZED
+                (SELECT revision FROM events WHERE code=:code FOR UPDATE)
+                SELECT CASE WHEN revision=:revision THEN submit_vote(:code,:token,:answers,:phrase)
+                ELSE 412 END FROM locked"""),
             {"code": code, **data.model_dump()},
         )
+        require(status)
         if status != 200:
             raise HTTPException(
                 status,
                 {
                     404: "Мероприятие не найдено",
                     409: "Приём ответов закрыт",
+                    412: "Вопросы изменились. Обновите страницу и заполните новую анкету.",
                     422: "Недопустимый вариант ответа",
                 }[status],
             )
@@ -196,7 +289,7 @@ async def stats(code: str):
         row = require(
             (
                 await conn.execute(
-                    text("""SELECT n,state,published,
+                    text("""SELECT n,state,published,revision,
             CASE WHEN published AND n>=10 THEN counts END AS rows,
             CASE WHEN published THEN (SELECT jsonb_object_agg(phrase,amount) FROM phrases
                 WHERE event=:code AND approved) END AS tags
@@ -207,6 +300,7 @@ async def stats(code: str):
         )
         return {
             "n": row.n,
+            "revision": row.revision,
             "state": row.state,
             "published": row.published,
             "rows": row.rows,

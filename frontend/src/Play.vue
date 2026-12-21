@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import { options } from "./common";
 import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { api, colors, num, request, type Content } from "./common";
-import { blank, useSession } from "./session";
+import { blank, sessionFor } from "./session";
 import Portrait from "./Portrait.vue";
 import Intro from "./Intro.vue";
 const props = defineProps<{ data: Content; portrait: boolean }>();
 defineEmits(["cloud"]);
-const { s, storage } = storeToRefs(useSession());
+const { s, storage } = storeToRefs(sessionFor(props.data.revision));
 const n = computed(() => s.value.a.filter((v) => v != null).length);
 const step = ref(props.portrait && s.value.sent ? 22 : -1);
 const j = computed(() => Math.floor(step.value / 4));
@@ -47,6 +48,7 @@ async function submit() {
       (b) => b.toString(16).padStart(2, "0"),
     ).join("");
     await request(api + "/vote", {
+      revision: props.data.revision,
       answers: draft.a.slice(0, 16),
       phrase: draft.tag,
       token: draft.token,
@@ -66,7 +68,7 @@ async function submit() {
   </p>
   <p v-if="data.state !== 'open'" class="warn">Приём ответов закрыт.</p>
   <template v-if="step === -1">
-    <Intro />
+    <Intro :labels="data.labels" />
     <div class="line">
       <b>{{
         s.sent
@@ -91,8 +93,7 @@ async function submit() {
       </button>
     </div>
     <p class="muted">
-      Вспомните первое полугодие. В первых четырёх раундах можно выбрать «Вне
-      моей роли».
+      {{ data.labels.instructions }}
     </p>
     <div v-for="(round, l) in data.R" :key="l" class="row" :style="colors(l)">
       <div class="label">
@@ -140,7 +141,7 @@ async function submit() {
       <h3>{{ r.q[step % 4] }}</h3>
       <div class="opts">
         <button
-          v-for="(o, k) in r.opts"
+          v-for="(o, k) in options(r, step)"
           :key="k"
           :disabled="!!s.token && step < 16"
           :class="{ on: s.a[step] === k }"

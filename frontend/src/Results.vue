@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { options } from "./common";
 import { computed, onUnmounted, ref } from "vue";
 import {
   api,
@@ -10,10 +11,10 @@ import {
   type Content,
   type Stats,
 } from "./common";
-import { useSession } from "./session";
+import { sessionFor } from "./session";
 const props = defineProps<{ data: Content; cloud: boolean; screen: boolean }>();
 defineEmits(["go"]);
-const { s } = useSession();
+const { s } = sessionFor(props.data.revision);
 const stats = ref<Stats>(),
   idx = ref(0),
   page = ref(0),
@@ -45,7 +46,12 @@ async function refresh() {
   if (polling) return;
   polling = true;
   try {
-    stats.value = await request<Stats>(api + "/stats");
+    const fresh = await request<Stats>(api + "/stats");
+    if (fresh.revision !== props.data.revision) {
+      location.reload();
+      return;
+    }
+    stats.value = fresh;
     page.value %= pages.value;
     info.value =
       "Обновлено в " +
@@ -65,7 +71,7 @@ function csv() {
   stats.value?.rows?.forEach((a, i) =>
     a.forEach((v, k) => {
       const round = props.data.R[i >> 2];
-      lines.push([round.q[i % 4], round.opts[k], String(v)]);
+      lines.push([round.q[i % 4], options(round, i)[k], String(v)]);
     }),
   );
   words.value.forEach(([t, v]) => lines.push(["Облако", t, String(v)]));
@@ -76,7 +82,14 @@ function csv() {
         "\ufeff" +
           lines
             .map((l) =>
-              l.map((t) => '"' + t.replaceAll('"', '""') + '"').join(";"),
+              l
+                .map(
+                  (t) =>
+                    '"' +
+                    (/^[=+@-]/.test(t) ? "'" + t : t).replaceAll('"', '""') +
+                    '"',
+                )
+                .join(";"),
             )
             .join("\r\n"),
       ],
@@ -158,7 +171,11 @@ function csv() {
             </div>
           </div>
           <h3>{{ r.q[idx % 4] }}</h3>
-          <div class="chart" v-for="(o, k) in r.opts.slice(0, -1)" :key="k">
+          <div
+            class="chart"
+            v-for="(o, k) in options(r, idx).slice(0, -1)"
+            :key="k"
+          >
             <span>{{ o }}</span>
             <div class="track">
               <div :style="{ width: percent(k) + '%' }" />
@@ -166,8 +183,8 @@ function csv() {
             <b>{{ row[k] }} · {{ valid ? percent(k) + "%" : "—" }}</b>
           </div>
           <small
-            >Вне моей роли — {{ stats.n - valid }}　·　Доли рассчитаны по
-            {{ valid }} из {{ stats.n }} анкет.</small
+            >{{ options(r, idx).at(-1) }} — {{ stats.n - valid }}　·　Доли
+            рассчитаны по {{ valid }} из {{ stats.n }} анкет.</small
           >
           <p>{{ data.hints[j] }}</p>
         </div>

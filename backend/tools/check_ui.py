@@ -29,7 +29,10 @@ with sync_playwright() as pw:
         with page.expect_request("**/vote") as sent:
             page.get_by_text("Отправить и увидеть портрет").click()
         payload = sent.value.post_data_json
-        assert set(payload) == {"phrase", "token", "answers"} and len(payload["answers"]) == 16
+        assert (
+            set(payload) == {"phrase", "token", "answers", "revision"}
+            and len(payload["answers"]) == 16
+        )
         page.wait_for_selector("#download")
         page.reload()
         page.get_by_text("Ответы приняты").wait_for()

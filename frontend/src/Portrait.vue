@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { options as answerLabels } from "./common";
 import { computed, ref } from "vue";
 import { stories, cardPNG } from "./portrait";
 import { colors, num, printPage, type Content } from "./common";
-import { useSession } from "./session";
+import { sessionFor } from "./session";
 const props = defineProps<{ data: Content }>();
 defineEmits(["back", "cloud"]);
-const { s } = useSession();
+const { s } = sessionFor(props.data.revision);
 const options = computed(() =>
   props.data.themes.map((_, j) => stories(s.a as number[], j, props.data)),
 );
@@ -91,7 +92,9 @@ const png = computed(() =>
     <div v-for="(r, j) in data.R" :key="j" class="box" :style="colors(j)">
       <h3>{{ r.title }}</h3>
       <p v-for="(t, k) in r.q" :key="k">
-        {{ num(j * 4 + k) }} · {{ t }}<br /><b>{{ r.opts[s.a[j * 4 + k]!] }}</b>
+        {{ num(j * 4 + k) }} · {{ t }}<br /><b>{{
+          answerLabels(r, k)[s.a[j * 4 + k]!]
+        }}</b>
       </p>
     </div>
     <p>{{ s.note }}</p>

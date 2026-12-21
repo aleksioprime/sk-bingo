@@ -1,7 +1,11 @@
+<script setup lang="ts">
+import type { Content } from "./common";
+defineProps<{ labels: Content["labels"] }>();
+</script>
 <template>
   <div class="intro">
-    <div class="over">Педсовет　/　Первое полугодие</div>
-    <h1>Я ПРИ ЧЁМ?</h1>
-    <p>Мои 100 дней в культурном коде гимназии</p>
+    <div class="over">{{ labels.occasion }}</div>
+    <h1>{{ labels.heading }}</h1>
+    <p>{{ labels.subtitle }}</p>
   </div>
 </template>

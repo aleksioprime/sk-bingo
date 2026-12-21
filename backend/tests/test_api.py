@@ -5,9 +5,12 @@ from fastapi.testclient import TestClient
 from app.main import admin, app, moderator
 
 
-def test_session():
-    content = {
-        "R": [{"title": "Test", "q": ["?"] * 4, "opts": ["x"] * n} for n in (5, 5, 5, 4, 3)],
+def sample_content():
+    return {
+        "R": [
+            {"title": "Test", "q": ["?"] * 4, "opts": [str(i) for i in range(n)]}
+            for n in (5, 5, 5, 4, 3)
+        ],
         "short": ["x"] * 20,
         "hints": ["x"] * 4,
         "seeds": ["тест"],
@@ -17,6 +20,10 @@ def test_session():
         "reflection": "?",
         "stem": "...",
     }
+
+
+def test_session():
+    content = sample_content()
     with TestClient(app) as c:
         code = "test-" + uuid4().hex[:8]
         path = "/api/events/" + code
@@ -53,3 +60,50 @@ def test_session():
         assert c.post(path + "/vote", json=vote | {"token": uuid4().hex}).status_code == 409
         stats = c.get(path + "/stats").json()
         assert stats["rows"] is None and not stats["tags"]
+
+
+def test_editor():
+    with TestClient(app) as c:
+        code = "edit-" + uuid4().hex[:8]
+        auth = {"Authorization": "Bearer " + admin}
+        mod = {"Authorization": "Bearer " + moderator}
+        path = "/api/events/" + code
+        url = "/api/admin/" + code + "/content"
+        assert c.post(
+            "/api/admin", json={"code": code, "content": sample_content()}, headers=auth
+        ).is_success
+        content = c.get(path).json()
+        assert content.pop("revision") == 1
+        del content["state"]
+        content["R"][0]["custom"][0] = ["a", "b", "c", "d", "e"]
+        content["R"][0]["q"][0] = "Edited?"
+        content["labels"]["period"] = "2027"
+        content["stories"][0][0] = "Example"
+        edit = {"revision": 1, "content": content}
+        assert c.post(url, headers=mod, json=edit).status_code == 403
+        assert c.post(url, json=edit).status_code == 401
+        for changes in [
+            {"short": [""] * 20},
+            {"seeds": ["тест", "ТЕСТ"]},
+            {"stories": [["x"]] * 20},
+        ]:
+            assert (
+                c.post(url, headers=auth, json={**edit, "content": content | changes}).status_code
+                == 422
+            )
+        assert c.post(url, headers=auth, json=edit).json() == {"revision": 2}
+        assert c.post(url, headers=auth, json=edit).status_code == 409
+        saved = c.get(path).json()
+        assert saved == {**content, "revision": 2, "state": "open"}
+        assert c.get(path + "/stats").json()["revision"] == 2
+        vote = {"answers": [0] * 16, "token": uuid4().hex}
+        assert c.post(path + "/vote", json=vote).status_code == 412
+        assert c.post(path + "/vote", json=vote | {"revision": 2}).is_success
+        assert c.post(url, headers=auth, json=edit | {"revision": 2}).status_code == 409
+        copy = code + "-copy"
+        assert c.post(
+            "/api/admin", headers=auth, json={"code": copy, "content": content}
+        ).is_success
+        assert c.get(path + "/stats").json()["n"] == 1
+        assert c.get("/api/events/" + copy + "/stats").json()["n"] == 0
+        assert c.get("/api/events/" + copy).json()["R"] == content["R"]

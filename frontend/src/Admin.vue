@@ -1,5 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import Editor from "./Editor.vue";
+const editing = ref<EventInfo>(),
+  notice = ref("");
+async function saved(nextCode: string) {
+  code.value = nextCode;
+  editing.value = undefined;
+  await update();
+  notice.value = "Изменения сохранены · " + nextCode;
+  window.scrollTo(0, 0);
+}
 import { request } from "./common";
 type EventInfo = { code: string; state: string; published: boolean; n: number };
 type Entry = { phrase: string; amount: number };
@@ -13,6 +23,7 @@ const list = ref<EventInfo[]>([]),
   busy = ref(false);
 async function update(path?: string, body?: object) {
   if (busy.value) return;
+  notice.value = "";
   busy.value = true;
   error.value = "";
   try {
@@ -47,7 +58,11 @@ async function update(path?: string, body?: object) {
 function save(row: EventInfo) {
   update("/" + row.code, { state: row.state, published: row.published });
 }
+function windowTop() {
+  window.scrollTo(0, 0);
+}
 function logout() {
+  notice.value = "";
   key.value = "";
   role.value = "";
   list.value = [];
@@ -66,7 +81,16 @@ function logout() {
         v-model="key" /></label
     ><button class="primary" :disabled="busy">Войти</button>
   </form>
+  <Editor
+    v-else-if="editing && role === 'admin'"
+    :access-key="key"
+    :code="editing.code"
+    :has-votes="editing.n > 0"
+    @close="editing = undefined"
+    @saved="saved"
+  />
   <template v-else>
+    <p v-if="notice" role="status" class="status">{{ notice }}</p>
     <fieldset :disabled="busy">
       <div class="line">
         <button @click="update()">Обновить</button
@@ -109,6 +133,18 @@ function logout() {
           ><a :href="'/e/' + e.code + '/screen'" target="_blank">Проектор</a
           ><a :href="'/e/' + e.code + '/results'" target="_blank">Итоги</a>
         </div>
+        <button
+          class="primary bottom"
+          v-if="role === 'admin'"
+          @click="
+            notice = '';
+            error = '';
+            editing = e;
+            windowTop();
+          "
+        >
+          Редактировать вопросы и карточки
+        </button>
         <div class="line bottom" v-if="role === 'admin'">
           <select v-model="e.state" aria-label="Приём анкет">
             <option value="open">Приём открыт</option>

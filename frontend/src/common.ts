@@ -14,8 +14,26 @@ export interface Round {
   title: string;
   q: string[];
   opts: string[];
+  custom: (string[] | null)[];
+}
+export function options(r: Round, i: number) {
+  return r.custom[i % 4] ?? r.opts;
 }
 export interface Content {
+  revision: number;
+  labels: Record<
+    | "heading"
+    | "occasion"
+    | "subtitle"
+    | "instructions"
+    | "screen"
+    | "period"
+    | "cardTitle"
+    | "cardSubtitle"
+    | "fallbackTitle"
+    | "fallbackText",
+    string
+  >;
   themes: string[];
   empty: string[];
   stories: string[][];
@@ -28,6 +46,7 @@ export interface Content {
   state: string;
 }
 export interface Stats {
+  revision: number;
   n: number;
   published: boolean;
   rows: number[][] | null;

@@ -52,10 +52,11 @@ export function cardPNG(
     size: number,
     color: string,
     weight = 700,
+    maxWidth = 930,
   ) {
     ctx.font = weight + " " + size + "px Arial,sans-serif";
     ctx.fillStyle = color;
-    ctx.fillText(t, x, y);
+    ctx.fillText(t, x, y, maxWidth);
   }
   function multi(
     t: string,
@@ -83,6 +84,8 @@ export function cardPNG(
       )
         break;
     }
+    if (rows.length > max)
+      rows = [...rows.slice(0, max - 1), rows.slice(max - 1).join(" ")];
     rows.forEach((v, k) => {
       ctx.fillStyle = color;
       ctx.fillText(v, x, y + size * (1 + k * 1.1), w);
@@ -91,7 +94,7 @@ export function cardPNG(
   rect(0, 0, 1080, 1920, 0, "white");
 
   if (logo.naturalWidth) ctx.drawImage(logo, 52, 21, 326, 107);
-  txt("I ПОЛУГОДИЕ    /    2026", 666, 88, 30, purple);
+  txt(data.labels.period, 666, 88, 30, purple, 700, 360);
   rect(35, 148, 1010, 302, 48, purple);
   ctx.save();
   ctx.clip();
@@ -103,8 +106,8 @@ export function cardPNG(
     ctx.stroke();
   }
   ctx.restore();
-  txt("МОИ 100 ДНЕЙ", 79, 277, 89, "white", 900);
-  txt("в культурном коде гимназии", 82, 361, 47, "#e1fa79");
+  txt(data.labels.cardTitle, 79, 277, 89, "white", 900, 690);
+  txt(data.labels.cardSubtitle, 82, 361, 47, "#e1fa79", 700, 690);
   let count = s.hideBonus ? 4 : 5,
     h = 1080 / count;
   for (let j = 0; j < count; j++) {
@@ -112,18 +115,18 @@ export function cardPNG(
       [col, bg] = palette[j];
     rect(35, y, 1010, h - 14, 38, bg);
     txt(num(j), 72, y + 57, 32, col);
-    txt(data.themes[j].toUpperCase(), 150, y + 57, 32, col);
+    txt(data.themes[j].toUpperCase(), 150, y + 57, 32, col, 700, 855);
     multi(lines[j].t, 72, y + 70, 936, 3, 41, ink, false);
   }
   txt(
-    s.tag.trim() ? data.stem.toUpperCase() : "МОЙ СЛЕДУЮЩИЙ ШАГ",
+    s.tag.trim() ? data.stem.toUpperCase() : data.labels.fallbackTitle,
     55,
     1615,
     28,
     purple,
   );
   multi(
-    s.tag.trim() || "Что я хочу сохранить и что попробую изменить?",
+    s.tag.trim() || data.labels.fallbackText,
     55,
     1640,
     967,
