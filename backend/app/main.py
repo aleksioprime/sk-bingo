@@ -1,5 +1,6 @@
 import json
 import re
+import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID
@@ -27,21 +28,27 @@ async def create(code, template, listed, owner_id):
             raise HTTPException(409, "Сначала загрузите шаблон репетиции")
 
     content = Content.model_validate(template)
-    counts = content.counters()
-    template = content.model_dump()
+    values = {
+        "code": code,
+        "content": content.model_dump_json(),
+        "counts": json.dumps(content.counters()),
+        "listed": listed,
+        "owner_id": owner_id,
+    }
     async with engine.begin() as conn:
-        return await conn.scalar(
-            text("""INSERT INTO events(code,content,counts,listed,owner_id)
-            VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed,:owner_id)
-            ON CONFLICT DO NOTHING RETURNING code"""),
-            {
-                "code": code,
-                "content": json.dumps(template),
-                "counts": json.dumps(counts),
-                "listed": listed,
-                "owner_id": owner_id,
-            },
-        )
+        for _ in range(12):
+            values["join_code"] = str(100000 + secrets.randbelow(900000))
+            created = await conn.scalar(
+                text("""INSERT INTO events(code,content,counts,listed,owner_id,join_code)
+                VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed,:owner_id,:join_code)
+                ON CONFLICT DO NOTHING RETURNING code"""),
+                values,
+            )
+            if created:
+                return {"code": created, "join_code": values["join_code"]}
+            if await conn.scalar(text("SELECT 1 FROM events WHERE code=:code"), {"code": code}):
+                raise HTTPException(409, "Этот адрес уже используется")
+        raise HTTPException(503, "Не удалось подобрать код входа. Повторите создание.")
 
 
 @asynccontextmanager
@@ -84,7 +91,25 @@ class Edit(Input):
 class NewEvent(Input):
     listed: bool = True
     content: Content | None = None
-    code: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{2,39}$")
+    code: str = Field(
+        default_factory=lambda: "b-" + secrets.token_hex(8), pattern=r"^[a-z0-9][a-z0-9-]{2,39}$"
+    )
+
+
+class Join(Input):
+    join_code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+@api.post("/join")
+async def join(data: Join):
+    async with engine.connect() as conn:
+        code = await conn.scalar(
+            text("SELECT code FROM events WHERE join_code=:number AND state='open'"),
+            {"number": data.join_code},
+        )
+    if not code:
+        raise HTTPException(404, "Проверьте код у ведущего. Возможно, приём ответов уже закрыт.")
+    return {"code": code}
 
 
 class Settings(Input):
@@ -163,11 +188,15 @@ async def directory(user: Organizer):
 
 @api.get("/events/{code}")
 async def event(code: str):
+    return await questionnaire(code, screen=False)
+
+
+async def questionnaire(code: str, *, screen: bool):
     async with engine.connect() as conn:
         row = require(
             (
                 await conn.execute(
-                    text("SELECT content,state,revision FROM events WHERE code=:code"),
+                    text("SELECT content,state,revision,join_code FROM events WHERE code=:code"),
                     {"code": code},
                 )
             ).first()
@@ -176,12 +205,13 @@ async def event(code: str):
             **Content.model_validate(row.content).model_dump(),
             "state": row.state,
             "revision": row.revision,
+            **({"join_code": row.join_code} if screen else {}),
         }
 
 
 @api.get("/admin/{code}/screen", dependencies=[Depends(owner)])
 async def projector(code: str):
-    return await event(code)
+    return await questionnaire(code, screen=True)
 
 
 @api.get("/admin/{code}/export", dependencies=[Depends(owner)])
@@ -289,7 +319,7 @@ async def events(user: User):
         rows = await conn.execute(
             text(
                 CURRENT
-                + f"""SELECT code,state,published,n,listed,{TITLE} AS title,
+                + f"""SELECT code,state,published,n,listed,join_code,{TITLE} AS title,
         code IN (SELECT code FROM active) AS current,
         coalesce(code=(SELECT selected FROM users WHERE id=:uid),false) AS pinned, (SELECT login FROM users WHERE id=owner_id) AS owner
         FROM events WHERE :all OR owner_id=:scope ORDER BY current DESC, (state='archived'), created_at DESC,code"""
@@ -302,11 +332,7 @@ async def events(user: User):
 
 @api.post("/admin")
 async def add(data: NewEvent, user: Organizer):
-    if not await create(
-        data.code, data.content.model_dump() if data.content else None, data.listed, user.id
-    ):
-        raise HTTPException(409, "Такой код уже используется")
-    return {"code": data.code}
+    return await create(data.code, data.content, data.listed, user.id)
 
 
 @api.post("/admin/{code}", dependencies=[Depends(owner)])

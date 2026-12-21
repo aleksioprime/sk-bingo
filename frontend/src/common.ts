@@ -23,6 +23,7 @@ export function options(r: Round, i: number) {
   return r.custom[i] ?? r.opts;
 }
 export interface Content {
+  join_code?: string;
   revision: number;
   labels: Record<
     | "heading"

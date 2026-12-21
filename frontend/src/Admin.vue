@@ -45,6 +45,7 @@ async function exportJson(target: string) {
 
 type EventInfo = {
   owner: string;
+  join_code: string;
   title: string;
   current: boolean;
   pinned: boolean;
@@ -70,12 +71,12 @@ async function update(path?: string, body?: object) {
   busy.value = true;
   error.value = "";
   try {
-    if (path) await request("/api/admin" + (path === "/" ? "" : path), body);
     if (path === "/") {
-      code.value = newCode.value;
+      const created = await request<{ code: string }>("/api/admin", body);
+      code.value = created.code;
       newCode.value = "";
       newListed.value = true;
-    }
+    } else if (path) await request("/api/admin" + path, body);
     const data = await request<{ events: EventInfo[] }>(
       "/api/admin",
       undefined,
@@ -147,11 +148,12 @@ update();
       <form
         v-if="manager && list.some((e) => e.code === 'demo')"
         class="box"
-        @submit.prevent="update('/', { code: newCode, listed: newListed })"
+        @submit.prevent="
+          update('/', { code: newCode || undefined, listed: newListed })
+        "
       >
         <label
-          >Код нового мероприятия<input
-            required
+          >Адрес нового мероприятия (необязательно)<input
             pattern="[a-z0-9][a-z0-9\-]{2,39}"
             placeholder="От 3 до 40 символов, a-z, 0-9 и дефис"
             v-model="newCode"
@@ -188,6 +190,9 @@ update();
         class="box"
       >
         <h3>{{ e.title }}</h3>
+        <p v-if="manager && e.state === 'open'">
+          Код бинго для участников · <b>{{ e.join_code }}</b>
+        </p>
         <p v-if="user.is_admin">Организатор · {{ e.owner }}</p>
         <p v-if="e.current">
           <b>Текущее бинго</b> ·

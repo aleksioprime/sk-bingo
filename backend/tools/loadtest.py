@@ -24,18 +24,22 @@ async def main(base: str, users: int):
             httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, verify=context)
             for _ in range(users)
         ]
-        (await client.post("/api/admin", json={"code": code, "listed": False})).raise_for_status()
+        created = (
+            (await client.post("/api/admin", json={"code": code, "listed": False}))
+            .raise_for_status()
+            .json()
+        )
         print(code, users, flush=True)
         path = "/api/events/" + code
 
-        async def batch(name, method, suffix, bodies=None):
+        async def batch(name, method, suffix, bodies=None, *, target=path):
             async def one(i):
                 start = time.perf_counter()
                 resp = await participants[i].request(
-                    method, path + suffix, json=bodies[i] if bodies else None
+                    method, target + suffix, json=bodies[i] if bodies else None
                 )
                 resp.raise_for_status()
-                if bodies:
+                if suffix == "/vote":
                     assert resp.json()["accepted"]
                 return (time.perf_counter() - start) * 1000, resp.json()
 
@@ -51,6 +55,14 @@ async def main(base: str, users: int):
             assert (await participants[0].get("/api/events")).status_code == 401
             events = (await client.get("/api/events")).raise_for_status().json()
             assert all(event["code"] != code for event in events)
+            codes = await batch(
+                "join",
+                "POST",
+                "",
+                [{"join_code": created["join_code"]}] * users,
+                target="/api/join",
+            )
+            assert all(item == {"code": code} for item in codes)
             content = (await batch("open", "GET", ""))[0]
             counts = [
                 [0] * len(group or r["opts"])

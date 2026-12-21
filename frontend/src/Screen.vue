@@ -15,8 +15,10 @@ import Intro from "./Intro.vue";
 const props = defineProps<{ data: Content }>();
 defineEmits(["cloud"]);
 const url = location.origin + home;
+const host = location.host;
 const qr = ref(""),
   n = ref(0),
+  state = ref(props.data.state),
   i = ref(-1);
 QRCode.toDataURL(url, { width: 640 }).then((img) => (qr.value = img));
 const { all, total } = layout(props.data);
@@ -30,7 +32,10 @@ function poll() {
   request<Stats>(api + "/stats")
     .then((d) => {
       if (d.revision !== props.data.revision) location.reload();
-      else n.value = d.n;
+      else {
+        n.value = d.n;
+        state.value = d.state;
+      }
     })
     .catch(() => {});
 }
@@ -47,13 +52,22 @@ onUnmounted(() => {
     <div>
       <Intro :labels="data.labels" />
       <h3>{{ data.labels.screen }}</h3>
-      <p>
-        Откройте «Моё бинго» и выбирайте номер на экране. В финале отправьте
-        ответы.
-      </p>
-      <a :href="url">{{ url }}</a>
+      <template v-if="state === 'open'">
+        <p>
+          Отсканируйте QR-код или откройте <a href="/join">{{ host }}/join</a> и
+          введите код бинго.
+        </p>
+        <a :href="url">{{ url }}</a>
+      </template>
+      <h3 v-else>Приём ответов закрыт</h3>
     </div>
-    <img v-if="qr" class="qr" :src="qr" alt="Вход по QR-коду" />
+    <aside v-if="state === 'open'" class="entry">
+      <img v-if="qr" class="qr" :src="qr" alt="Вход по QR-коду" />
+      <div class="address">{{ host }}/join</div>
+      <strong class="join-code" aria-label="Код бинго">{{
+        data.join_code
+      }}</strong>
+    </aside>
   </div>
   <div v-else-if="i < total" class="box" :style="colors(j)">
     <div class="over">
@@ -93,3 +107,47 @@ onUnmounted(() => {
     </button>
   </div>
 </template>
+
+<style scoped>
+.entry {
+  margin-top: 18px;
+  text-align: center;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--p);
+  color: white;
+  padding: 10px 10px 12px;
+  width: min(34%, 310px);
+  min-width: min(240px, 100%);
+  font-weight: bold;
+}
+.entry .qr {
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+  margin-bottom: 10px;
+}
+.address {
+  font-size: clamp(16px, 1.7vw, 22px);
+  overflow-wrap: anywhere;
+}
+.join-code {
+  display: block;
+  font-size: clamp(40px, 4.4vw, 54px);
+  color: #e2fb60;
+  letter-spacing: 0.07em;
+  padding-left: 0.07em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+@media (max-width: 650px) {
+  .entry {
+    width: 240px;
+    max-width: 100%;
+  }
+  .wrap {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+</style>

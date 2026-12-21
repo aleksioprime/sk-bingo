@@ -26,7 +26,7 @@ with sync_playwright() as pw:
 
     click("Войти")
     click("Новое бинго с нуля")
-    page.get_by_label("Код мероприятия").fill(code)
+    page.get_by_label("Адрес мероприятия").fill(code)
     page.locator("summary").last.click()
     click("+ Добавить общий вариант")
     click("+ Добавить вопрос")

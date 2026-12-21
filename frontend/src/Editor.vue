@@ -204,26 +204,32 @@ async function save() {
   const { revision, state, ...content } = data.value;
   error.value = validate(data.value);
   if (error.value) return;
-  if (copy.value && !/^[a-z0-9][a-z0-9-]{2,39}$/.test(newCode.value)) {
+  if (
+    copy.value &&
+    newCode.value &&
+    !/^[a-z0-9][a-z0-9-]{2,39}$/.test(newCode.value)
+  ) {
     error.value =
-      "Введите новый код из 3–40 строчных латинских букв, цифр или дефисов.";
+      "Для адреса используйте 3–40 строчных латинских букв, цифр или дефисов.";
     return;
   }
   busy.value = true;
   try {
-    if (copy.value)
-      await request("/api/admin", {
-        code: newCode.value,
+    let savedCode = props.code;
+    if (copy.value) {
+      const created = await request<{ code: string }>("/api/admin", {
+        code: newCode.value || undefined,
         content,
         listed: listed.value,
       });
-    else
+      savedCode = created.code;
+    } else
       await request("/api/admin/" + props.code + "/content", {
         revision,
         content,
       });
     initial.value = JSON.stringify(data.value);
-    emit("saved", copy.value ? newCode.value : props.code);
+    emit("saved", savedCode);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -255,11 +261,11 @@ if (props.imported) {
       {{
         code
           ? "Сохранение заменит содержимое «" + code + "»."
-          : "Укажите новый код для создания мероприятия."
+          : "Адрес и код входа создаются автоматически."
       }}
     </p>
     <p class="muted" v-if="hasVotes">
-      Уже поступили анкеты. Сохраните изменения под новым кодом, чтобы сохранить
+      Уже поступили анкеты. Сохраните изменения как копию, чтобы сохранить
       прежние вопросы и результаты.
     </p>
     <p class="muted" v-else-if="code">
@@ -583,8 +589,8 @@ if (props.imported) {
         >
         <input
           v-if="copy"
-          :aria-label="code ? 'Код копии' : 'Код мероприятия'"
-          placeholder="Новый код"
+          :aria-label="code ? 'Адрес копии' : 'Адрес мероприятия'"
+          placeholder="Адрес ссылки (необязательно)"
           maxlength="40"
           v-model.trim="newCode"
         />

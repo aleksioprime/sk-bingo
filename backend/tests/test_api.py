@@ -295,3 +295,47 @@ def test_accounts(login):
         assert c.get("/api/me", headers=elevated).status_code == 401
         c.post("/api/logout", headers=author, json={}).raise_for_status()
         assert c.get("/api/me", headers=author).status_code == 401
+
+
+def test_join_codes(login, monkeypatch):
+    with TestClient(app) as c:
+        auth = login(c)
+        payload = {"content": sample_content(), "listed": False}
+
+        def create():
+            return c.post("/api/admin", headers=auth, json=payload).raise_for_status().json()
+
+        def join(number):
+            return c.post("/api/join", json={"join_code": number})
+
+        first = create()
+        code = first["code"]
+        number = first["join_code"]
+        assert len(number) == 6 and number.isdigit() and int(number) >= 100000
+        assert join(number).json() == {"code": code}
+        assert "join_code" not in c.get("/api/events/" + code).json()
+        assert c.get("/api/events").status_code == 401
+        path = "/api/admin/" + code
+        assert c.get(path + "/screen").status_code == 401
+        assert c.get(path + "/screen", headers=auth).json()["join_code"] == number
+        assert "join_code" not in c.get(path + "/export", headers=auth).json()
+        for bad in ["12", "12345a", "1234567", 123456, "１２３４５６"]:
+            assert join(bad).status_code == 422
+        assert join("000000").status_code == 404
+        assert (
+            c.post("/api/admin", json=payload | {"join_code": number}, headers=auth).status_code
+            == 422
+        )
+        assert c.post("/api/admin", json=payload | {"code": code}, headers=auth).status_code == 409
+        for state in ["closed", "archived", "open"]:
+            c.post(path, headers=auth, json={"state": state, "published": True}).raise_for_status()
+            assert join(number).status_code == (200 if state == "open" else 404)
+        import secrets
+
+        randbelow = secrets.randbelow
+        picks = iter([int(number) - 100000])
+        monkeypatch.setattr(secrets, "randbelow", lambda n: next(picks, randbelow(n)))
+        second = create()
+        assert second["join_code"] != number and second["code"] != code
+        assert join(number).json() == {"code": code}
+        assert join(second["join_code"]).json() == {"code": second["code"]}

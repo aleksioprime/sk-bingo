@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(key)
     page.get_by_text("Войти").click()
-    page.get_by_label("Код нового мероприятия").fill(code)
+    page.get_by_label("Адрес нового мероприятия").fill(code)
     page.get_by_role("button", name="Создать по шаблону репетиции").click()
     page.locator("select").first.locator(f'option[value="{code}"]').wait_for(state="attached")
     edit = page.get_by_text("Редактировать вопросы и карточки")
@@ -51,7 +51,7 @@ with sync_playwright() as pw:
     ).raise_for_status()
     page.get_by_text("Обновить", exact=True).click()
     edit.click()
-    page.get_by_label("Код копии").fill(code + "-copy")
+    page.get_by_label("Адрес копии").fill(code + "-copy")
     page.get_by_text("Создать копию").click()
     page.get_by_text("Изменения сохранены · " + code + "-copy").wait_for()
     assert httpx.get(base + "/api/events/" + code + "-copy/stats").json()["n"] == 0

@@ -37,7 +37,7 @@ with sync_playwright() as pw:
     assert org.get_by_text("Пользователи").count() == 0
     org.get_by_text("Создать бинго").click()
     org.get_by_text("Новое бинго с нуля").click()
-    org.get_by_label("Код мероприятия").fill(name)
+    org.get_by_label("Адрес мероприятия").fill(name)
     org.get_by_text("Создать мероприятие").click()
     org.get_by_text("Изменения сохранены · " + name).wait_for()
     org.get_by_role("link", name="Все бинго").click()

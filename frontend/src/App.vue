@@ -8,6 +8,11 @@ import Admin from "./Admin.vue";
 import Catalog from "./Catalog.vue";
 import Account from "./Account.vue";
 import Users from "./Users.vue";
+import Join from "./Join.vue";
+const joinPage = /^\/join\/?$/.test(location.pathname);
+const loginPage = /^\/login\/?$/.test(location.pathname);
+if (joinPage) document.title = "Вход по коду · СК Бинго";
+if (loginPage) document.title = "Вход организатора · СК Бинго";
 const users = location.pathname === "/users";
 const profile = location.pathname === "/profile";
 const admin = /^\/admin\/?$/.test(location.pathname);
@@ -17,7 +22,7 @@ const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
   location.pathname,
 );
 const screen = /\/screen\/?$/.test(location.pathname);
-const restricted = catalog || admin || users || profile || screen;
+const restricted = loginPage || catalog || admin || users || profile || screen;
 const user = ref<User>();
 const checking = ref(restricted);
 const view = ref(
@@ -52,7 +57,8 @@ function signed(account: User) {
     location.replace("/admin");
     return;
   }
-  if (screen && event) loadEvent();
+  if (loginPage) location.replace("/");
+  else if (screen && event) loadEvent();
 }
 function clear() {
   user.value = undefined;
@@ -89,6 +95,7 @@ if (restricted) {
   <main>
     <header>
       <img src="/logo.png" alt="Международная гимназия Сколково" />
+      <a v-if="joinPage" href="/login">Организаторам</a>
       <nav v-if="user && !screen" class="account">
         <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
         <a v-if="!admin" href="/admin">Управление</a>
@@ -109,8 +116,12 @@ if (restricted) {
       </nav>
     </header>
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="checking">Проверяем вход…</p>
-    <Account v-else-if="restricted && !user" @signed="signed" />
+    <section v-if="joinPage" class="participant">
+      <h1>СК Бинго</h1>
+      <Join />
+    </section>
+    <p v-else-if="checking || (loginPage && user)">Проверяем вход…</p>
+    <Account v-else-if="restricted && !user" :join="catalog" @signed="signed" />
     <Account v-else-if="profile" profile />
     <Users v-else-if="users && user?.is_admin" :me="user" />
     <p v-else-if="users">Нужен доступ администратора</p>
@@ -150,6 +161,16 @@ if (restricted) {
 </template>
 
 <style scoped>
+.participant {
+  max-width: 480px;
+  margin: clamp(20px, 4vw, 48px) auto;
+}
+.participant h1 {
+  font-size: clamp(36px, 5vw, 56px);
+  margin-bottom: 20px;
+  color: #281741;
+}
+
 .account {
   gap: 16px;
   font-weight: bold;
