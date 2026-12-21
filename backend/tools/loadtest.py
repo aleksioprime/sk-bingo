@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import ssl
 import sys
 import time
 from uuid import uuid4
@@ -12,12 +13,14 @@ import httpx
 async def main(base: str, users: int):
     code = "load-" + uuid4().hex[:10]
     admin = {"Authorization": "Bearer " + os.environ["ADMIN_KEY"]}
+    context = ssl.create_default_context()
     async with httpx.AsyncClient(
-        base_url=base,
-        limits=httpx.Limits(max_connections=users, max_keepalive_connections=users),
-        timeout=30,
-        trust_env=False,
+        base_url=base, timeout=30, trust_env=False, verify=context
     ) as client:
+        participants = [
+            httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, verify=context)
+            for _ in range(users)
+        ]
         (await client.post("/api/admin", json={"code": code}, headers=admin)).raise_for_status()
         print(code, users, flush=True)
         path = "/api/events/" + code
@@ -25,7 +28,7 @@ async def main(base: str, users: int):
         async def batch(name, method, suffix, bodies=None):
             async def one(i):
                 start = time.perf_counter()
-                resp = await client.request(
+                resp = await participants[i].request(
                     method, path + suffix, json=bodies[i] if bodies else None
                 )
                 resp.raise_for_status()
@@ -71,6 +74,7 @@ async def main(base: str, users: int):
             assert queue == [{"phrase": "новый кружок", "amount": users - users // 2}]
             print("All counts and moderation verified")
         finally:
+            await asyncio.gather(*(p.aclose() for p in participants))
             (
                 await client.post(
                     "/api/admin/" + code,
