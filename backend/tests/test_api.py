@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.main import admin, app, moderator
+from app.main import app
 
 
 def sample_content():
@@ -22,18 +22,18 @@ def sample_content():
     }
 
 
-def test_session():
+def test_session(login):
     content = sample_content()
     with TestClient(app) as c:
+        auth = login(c)
+        mod = login(c, "moderator")
         code = "test-" + uuid4().hex[:8]
         path = "/api/events/" + code
         root = "/api/admin"
-        auth = {"Authorization": "Bearer " + admin}
-        mod = {"Authorization": "Bearer " + moderator}
         assert c.get(root).status_code == 401
         assert c.post(root, json={"code": code}, headers=mod).status_code == 403
         assert c.post(root, json={"code": code, "content": content}, headers=auth).is_success
-        assert c.get(root, headers=auth).json()["role"] == "admin"
+        assert c.get("/api/me", headers=auth).json()["is_admin"]
         vote = {"token": uuid4().hex, "answers": [0] * 16, "phrase": "  ОБЩИЕ   дела "}
         for extra in [
             {"answers": [0] * 20},
@@ -62,11 +62,11 @@ def test_session():
         assert stats["rows"] is None and not stats["tags"]
 
 
-def test_editor():
+def test_editor(login):
     with TestClient(app) as c:
+        auth = login(c)
+        mod = login(c, "moderator")
         code = "edit-" + uuid4().hex[:8]
-        auth = {"Authorization": "Bearer " + admin}
-        mod = {"Authorization": "Bearer " + moderator}
         path = "/api/events/" + code
         url = "/api/admin/" + code + "/content"
         assert c.post(
@@ -109,10 +109,10 @@ def test_editor():
         assert c.get("/api/events/" + copy).json()["R"] == content["R"]
 
 
-def test_dynamic_structure():
+def test_dynamic_structure(login):
     with TestClient(app) as c:
+        auth = login(c)
         code = "dynamic-" + uuid4().hex[:8]
-        auth = {"Authorization": "Bearer " + admin}
         path = "/api/events/" + code
         url = "/api/admin/" + code + "/content"
         assert c.post(
@@ -158,16 +158,16 @@ def test_dynamic_structure():
         assert c.get(path + "/stats").json()["rows"] == [[0, 10], [0, 0, 0, 0, 0, 10], [0, 0, 10]]
 
 
-def test_directory():
-    auth = {"Authorization": "Bearer " + admin}
-    mod = {"Authorization": "Bearer " + moderator}
+def test_directory(login):
     first, second, hidden = [uuid4().hex for _ in range(3)]
     opened = {"state": "open", "published": False}
     selected = opened | {"make_current": True}
     with TestClient(app) as c:
+        auth = login(c)
+        mod = login(c, "moderator")
 
         def directory():
-            return c.get("/api/events").raise_for_status().json()
+            return c.get("/api/events", headers=auth).raise_for_status().json()
 
         def change(code, settings, headers=auth):
             return c.post("/api/admin/" + code, json=settings, headers=headers)
@@ -214,3 +214,84 @@ def test_directory():
         change(second, opened | {"listed": False}).raise_for_status()
         change(second, opened).raise_for_status()
         assert {first, second, hidden}.isdisjoint(r["code"] for r in directory())
+
+
+def test_accounts(login):
+    with TestClient(app) as c:
+        admin = login(c)
+        assert c.get("/api/events").status_code == 401
+        assert c.get("/api/users").status_code == 401
+        assert c.post("/api/login", json={"login": "admin", "password": "wrong"}).status_code == 401
+        first, second = uuid4().hex, uuid4().hex
+        for name in (first, second):
+            user = {"login": name, "password": uuid4().hex}
+            uid = c.post("/api/users", headers=admin, json=user).raise_for_status().json()["id"]
+            assert c.post("/api/users", headers=admin, json=user).status_code == 409
+            headers = login(c, name, user["password"])
+            if name == first:
+                author = headers
+            else:
+                other = headers
+            assert c.get("/api/users", headers=headers).status_code == 403
+            assert c.post("/api/users", headers=headers, json=user).status_code == 403
+            c.post(
+                "/api/admin", json={"code": name, "content": sample_content()}, headers=headers
+            ).raise_for_status()
+            assert [r["code"] for r in c.get("/api/events", headers=headers).json()] == [name]
+            assert [r["code"] for r in c.get("/api/admin", headers=headers).json()["events"]] == [
+                name
+            ]
+        assert c.get("/api/events/" + first).is_success
+        assert c.post(
+            "/api/events/" + first + "/vote", json={"token": uuid4().hex, "answers": [0] * 16}
+        ).is_success
+        path = "/api/admin/" + first
+        for suffix in ["/queue", "/export", "/screen"]:
+            assert c.get(path + suffix, headers=other).status_code == 403
+            assert c.get(path + suffix, headers=author).is_success
+            assert c.get(path + suffix, headers=admin).is_success
+        options = {"state": "open", "published": True, "make_current": True}
+        assert c.post(path, headers=other, json=options).status_code == 403
+        assert (
+            c.post(
+                path + "/content", headers=other, json={"content": sample_content(), "revision": 1}
+            ).status_code
+            == 403
+        )
+        assert (
+            c.post(
+                path + "/queue", headers=other, json={"phrase": "тест", "approve": True}
+            ).status_code
+            == 403
+        )
+        c.post(path, headers=author, json=options).raise_for_status()
+        c.post("/api/admin/" + second, headers=admin, json=options).raise_for_status()
+        assert c.get("/api/events", headers=author).json()[0]["code"] == first
+        assert c.get("/api/events", headers=admin).json()[0]["code"] == second
+        c.post(
+            "/api/admin/" + second, headers=admin, json=options | {"make_current": False}
+        ).raise_for_status()
+        account = "/api/users/" + str(uid)
+        update = {"is_active": False, "is_admin": False}
+        assert c.post(account, headers=other, json=update).status_code == 403
+        c.post(account, headers=admin, json=update).raise_for_status()
+        assert c.get("/api/me", headers=other).status_code == 401
+        assert c.post("/api/login", json=user).status_code == 401
+        new_password = uuid4().hex
+        c.post(
+            account,
+            headers=admin,
+            json={"is_active": True, "is_admin": True, "password": new_password},
+        ).raise_for_status()
+        assert c.post("/api/login", json=user).status_code == 401
+        elevated = login(c, second, new_password)
+        assert c.get("/api/users", headers=elevated).is_success
+        assert c.post(account, headers=elevated, json=update).status_code == 409
+        c.post(
+            "/api/password",
+            headers=elevated,
+            json={"previous": new_password, "password": user["password"]},
+        ).raise_for_status()
+        assert c.get("/api/me", headers=elevated).status_code == 401
+        c.post("/api/logout", headers=author, json={}).raise_for_status()
+        assert c.get("/api/me", headers=author).status_code == 401

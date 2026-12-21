@@ -18,6 +18,7 @@ with sync_playwright() as pw:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("dialog", lambda dialog: dialog.accept())
     page.goto(base + "/admin")
+    page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(os.environ["ADMIN_KEY"])
 
     def click(name):

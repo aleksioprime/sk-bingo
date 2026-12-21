@@ -10,7 +10,7 @@ async function saved(nextCode: string) {
   notice.value = "Изменения сохранены · " + nextCode;
   window.scrollTo(0, 0);
 }
-import { request, type Content } from "./common";
+import { request, type Content, type User } from "./common";
 import { download } from "./download";
 import Exchange from "./Exchange.vue";
 const imported = ref<Content>();
@@ -34,7 +34,6 @@ async function exportJson(target: string) {
     const data = await request<object>(
       "/api/admin/" + target + "/export",
       undefined,
-      key.value,
     );
     download("bingo-" + target + ".json", data);
   } catch (e) {
@@ -45,6 +44,7 @@ async function exportJson(target: string) {
 }
 
 type EventInfo = {
+  owner: string;
   title: string;
   current: boolean;
   pinned: boolean;
@@ -55,9 +55,9 @@ type EventInfo = {
   n: number;
 };
 type Entry = { phrase: string; amount: number };
-const key = ref(""),
-  role = ref(""),
-  error = ref(""),
+const props = defineProps<{ user: User }>();
+const manager = !props.user.moderator_for;
+const error = ref(""),
   code = ref(new URLSearchParams(location.search).get("event") || "");
 const list = ref<EventInfo[]>([]),
   queue = ref<Entry[]>([]),
@@ -70,28 +70,22 @@ async function update(path?: string, body?: object) {
   busy.value = true;
   error.value = "";
   try {
-    if (path)
-      await request("/api/admin" + (path === "/" ? "" : path), body, key.value);
+    if (path) await request("/api/admin" + (path === "/" ? "" : path), body);
     if (path === "/") {
       code.value = newCode.value;
       newCode.value = "";
       newListed.value = true;
     }
-    const data = await request<{ role: string; events: EventInfo[] }>(
+    const data = await request<{ events: EventInfo[] }>(
       "/api/admin",
       undefined,
-      key.value,
     );
-    role.value = data.role;
+
     list.value = data.events;
     if (!list.value.some((e) => e.code === code.value))
       code.value = list.value[0]?.code || "";
     queue.value = code.value
-      ? await request<Entry[]>(
-          "/api/admin/" + code.value + "/queue",
-          undefined,
-          key.value,
-        )
+      ? await request<Entry[]>("/api/admin/" + code.value + "/queue", undefined)
       : [];
   } catch (e) {
     error.value = (e as Error).message;
@@ -114,29 +108,12 @@ async function save(row: EventInfo, makeCurrent?: boolean) {
 function windowTop() {
   window.scrollTo(0, 0);
 }
-function logout() {
-  notice.value = "";
-  key.value = "";
-  role.value = "";
-  list.value = [];
-  queue.value = [];
-  error.value = "";
-}
+update();
 </script>
 <template>
   <h2>Управление бинго</h2>
-  <form v-if="!role" @submit.prevent="update()" class="box">
-    <label
-      >Код организатора или модератора<input
-        required
-        type="password"
-        autocomplete="current-password"
-        v-model="key" /></label
-    ><button class="primary" :disabled="busy">Войти</button>
-  </form>
   <Editor
-    v-else-if="editing && role === 'admin'"
-    :access-key="key"
+    v-if="editing && manager"
     :code="editing.code"
     :has-votes="editing.n > 0"
     @close="closeEditor"
@@ -147,12 +124,11 @@ function logout() {
     <p v-if="notice" role="status" class="status">{{ notice }}</p>
     <fieldset :disabled="busy">
       <div class="line">
-        <button @click="update()">Обновить</button
-        ><button @click="logout">Выйти</button>
+        <button @click="update()">Обновить</button>
       </div>
       <button
         class="primary bottom"
-        v-if="role === 'admin'"
+        v-if="manager"
         @click="
           editing = { code: '', n: 0 };
           notice = '';
@@ -163,14 +139,13 @@ function logout() {
         Новое бинго с нуля
       </button>
       <Exchange
-        v-if="role === 'admin'"
-        :access-key="key"
+        v-if="manager"
         :code="code"
         :can-replace="list.some((e) => e.code === code && e.n === 0)"
         @import="openImported"
       />
       <form
-        v-if="role === 'admin' && list.some((e) => e.code === 'demo')"
+        v-if="manager && list.some((e) => e.code === 'demo')"
         class="box"
         @submit.prevent="update('/', { code: newCode, listed: newListed })"
       >
@@ -187,7 +162,7 @@ function logout() {
         >
         <button class="primary">Создать по шаблону репетиции</button>
       </form>
-      <label
+      <label v-if="list.length"
         >Мероприятие
         <select
           v-model="code"
@@ -213,18 +188,20 @@ function logout() {
         class="box"
       >
         <h3>{{ e.title }}</h3>
+        <p v-if="user.is_admin">Организатор · {{ e.owner }}</p>
         <p v-if="e.current">
           <b>Текущее бинго</b> ·
           {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}
         </p>
         <div class="line">
           <a :href="'/e/' + e.code" target="_blank">Бинго участника</a
-          ><a :href="'/e/' + e.code + '/screen'" target="_blank">Проектор</a
+          ><a v-if="manager" :href="'/e/' + e.code + '/screen'" target="_blank"
+            >Проектор</a
           ><a :href="'/e/' + e.code + '/results'" target="_blank">Итоги</a>
         </div>
         <button
           class="primary bottom"
-          v-if="role === 'admin'"
+          v-if="manager"
           @click="
             notice = '';
             error = '';
@@ -234,14 +211,10 @@ function logout() {
         >
           Редактировать вопросы и карточки
         </button>
-        <button
-          class="bottom"
-          v-if="role === 'admin'"
-          @click="exportJson(e.code)"
-        >
+        <button class="bottom" v-if="manager" @click="exportJson(e.code)">
           Экспорт JSON
         </button>
-        <div class="line bottom" v-if="role === 'admin'">
+        <div class="line bottom" v-if="manager">
           <select v-model="e.state" aria-label="Приём анкет">
             <option value="open">Приём открыт</option>
             <option value="closed">Приём закрыт</option>

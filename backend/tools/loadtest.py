@@ -12,26 +12,27 @@ import httpx
 
 async def main(base: str, users: int):
     code = "load-" + uuid4().hex[:10]
-    admin = {"Authorization": "Bearer " + os.environ["ADMIN_KEY"]}
+    if not base.startswith(("https://", "http://127.0.0.1:", "http://localhost:")):
+        raise ValueError("Для удалённого стенда нужен HTTPS")
+    credentials = {"login": os.getenv("BINGO_LOGIN", "admin"), "password": os.environ["ADMIN_KEY"]}
     context = ssl.create_default_context()
     async with httpx.AsyncClient(
         base_url=base, timeout=30, trust_env=False, verify=context
     ) as client:
+        (await client.post("/api/login", json=credentials)).raise_for_status()
         participants = [
             httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, verify=context)
             for _ in range(users)
         ]
-        (
-            await client.post("/api/admin", json={"code": code, "listed": False}, headers=admin)
-        ).raise_for_status()
+        (await client.post("/api/admin", json={"code": code, "listed": False})).raise_for_status()
         print(code, users, flush=True)
         path = "/api/events/" + code
 
-        async def batch(name, method, suffix, bodies=None, *, target=path):
+        async def batch(name, method, suffix, bodies=None):
             async def one(i):
                 start = time.perf_counter()
                 resp = await participants[i].request(
-                    method, target + suffix, json=bodies[i] if bodies else None
+                    method, path + suffix, json=bodies[i] if bodies else None
                 )
                 resp.raise_for_status()
                 if bodies:
@@ -47,8 +48,9 @@ async def main(base: str, users: int):
             return [r[1] for r in results]
 
         try:
-            for events in await batch("catalog", "GET", "", target="/api/events"):
-                assert all(event["code"] != code for event in events)
+            assert (await participants[0].get("/api/events")).status_code == 401
+            events = (await client.get("/api/events")).raise_for_status().json()
+            assert all(event["code"] != code for event in events)
             content = (await batch("open", "GET", ""))[0]
             counts = [
                 [0] * len(group or r["opts"])
@@ -80,11 +82,7 @@ async def main(base: str, users: int):
             for result in await batch("stats", "GET", "/stats"):
                 assert result["rows"] == counts and result["n"] == users
                 assert result["tags"] == {content["seeds"][0]: users // 2}
-            queue = (
-                (await client.get("/api/admin/" + code + "/queue", headers=admin))
-                .raise_for_status()
-                .json()
-            )
+            queue = (await client.get("/api/admin/" + code + "/queue")).raise_for_status().json()
             assert queue == [{"phrase": pending, "amount": users - users // 2}]
             print("All counts and moderation verified")
         finally:
@@ -92,10 +90,10 @@ async def main(base: str, users: int):
             (
                 await client.post(
                     "/api/admin/" + code,
-                    headers=admin,
                     json={"state": "archived", "published": False},
                 )
             ).raise_for_status()
+            (await client.post("/api/logout", json={})).raise_for_status()
 
 
 if __name__ == "__main__":

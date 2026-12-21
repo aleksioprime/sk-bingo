@@ -1,14 +1,10 @@
 import json
-import os
 import re
-import secrets
-from collections import deque
 from contextlib import asynccontextmanager
-from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import (
@@ -17,21 +13,13 @@ from pydantic import (
     field_validator,
 )
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.auth import Organizer, User, engine, manager, owner, permitted, router
 from app.content import Content, Input, Labels
 from app.exchange import decode_event, export_event
 
-engine = create_async_engine(
-    os.environ["DATABASE_URL"], pool_size=12, max_overflow=4, pool_pre_ping=True
-)
-admin = os.environ["ADMIN_KEY"]
-moderator = os.environ["MODERATOR_KEY"]
-if min(len(admin), len(moderator)) < 12 or admin == moderator:
-    raise RuntimeError("Укажите два разных секрета длиной от 12 символов")
 
-
-async def create(code, template, listed):
+async def create(code, template, listed, owner_id):
     if template is None:
         async with engine.connect() as conn:
             template = await conn.scalar(text("SELECT content FROM events WHERE code='demo'"))
@@ -43,14 +31,15 @@ async def create(code, template, listed):
     template = content.model_dump()
     async with engine.begin() as conn:
         return await conn.scalar(
-            text("""INSERT INTO events(code,content,counts,listed)
-            VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed)
+            text("""INSERT INTO events(code,content,counts,listed,owner_id)
+            VALUES (:code,cast(:content as jsonb),cast(:counts as jsonb),:listed,:owner_id)
             ON CONFLICT DO NOTHING RETURNING code"""),
             {
                 "code": code,
                 "content": json.dumps(template),
                 "counts": json.dumps(counts),
                 "listed": listed,
+                "owner_id": owner_id,
             },
         )
 
@@ -63,31 +52,13 @@ async def lifespan(app):
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
 api = APIRouter(prefix="/api")
-failures = deque()
-
-
-def access(authorization: str = Header(default="")):
-    now = monotonic()
-    while failures and failures[0] < now - 60:
-        failures.popleft()
-    if len(failures) >= 20:
-        raise HTTPException(429, "Повторите вход через минуту")
-    for secret, role in [(admin, "admin"), (moderator, "moderator")]:
-        if secrets.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
-            return role
-    failures.append(now)
-    raise HTTPException(401, "Проверьте код доступа")
-
-
-def manager(role: Annotated[str, Depends(access)]):
-    if role != "admin":
-        raise HTTPException(403, "Нужен доступ организатора")
+api.include_router(router)
 
 
 @app.middleware("http")
 async def restrict(request: Request, call_next):
     if request.method == "POST" and (
-        request.headers.get("sec-fetch-site") == "cross-site"
+        request.headers.get("sec-fetch-site") in ("cross-site", "same-site")
         or request.headers.get("content-type", "").split(";")[0] != "application/json"
     ):
         return JSONResponse({"detail": "Запрос отклонён"}, 403)
@@ -159,8 +130,8 @@ def require(row):
 # The organizer's selection wins. Otherwise prefer the newest open event over demo.
 CURRENT = """
 WITH active AS (
-    SELECT code FROM events CROSS JOIN catalog
-    WHERE listed AND state='open'
+    SELECT code FROM events JOIN users ON users.id=:uid
+    WHERE listed AND state='open' AND (users.is_admin OR events.owner_id=:uid)
     ORDER BY (code=selected) DESC NULLS LAST, (code='demo'), created_at DESC, code
     LIMIT 1
 )
@@ -169,7 +140,7 @@ TITLE = "COALESCE(content->'labels'->>'heading', :heading)"
 
 
 @api.get("/events")
-async def directory():
+async def directory(user: Organizer):
     async with engine.connect() as conn:
         rows = await conn.execute(
             text(
@@ -181,11 +152,11 @@ async def directory():
               jsonb_array_length(content->'R') AS rounds,
               jsonb_array_length(content->'short') AS questions,
               code IN (SELECT code FROM active) AS current
-            FROM events WHERE listed AND state IN ('open','closed')
+            FROM events WHERE listed AND state IN ('open','closed') AND (:all OR owner_id=:uid)
             ORDER BY current DESC, (state='open') DESC, (code='demo'), created_at DESC, code
         """
             ),
-            Labels().model_dump(),
+            Labels().model_dump() | {"uid": user.id, "all": user.is_admin},
         )
         return rows.mappings().all()
 
@@ -208,7 +179,12 @@ async def event(code: str):
         }
 
 
-@api.get("/admin/{code}/export", dependencies=[Depends(manager)])
+@api.get("/admin/{code}/screen", dependencies=[Depends(owner)])
+async def projector(code: str):
+    return await event(code)
+
+
+@api.get("/admin/{code}/export", dependencies=[Depends(owner)])
 async def download(code: str):
     async with engine.connect() as conn:
         raw = require(
@@ -229,7 +205,7 @@ async def preview(request: Request):
         raise HTTPException(422, str(exc)) from exc
 
 
-@api.post("/admin/{code}/content", dependencies=[Depends(manager)])
+@api.post("/admin/{code}/content", dependencies=[Depends(owner)])
 async def edit_content(code: str, data: Edit):
     async with engine.begin() as conn:
         current = require(
@@ -308,32 +284,33 @@ async def stats(code: str):
 
 
 @api.get("/admin")
-async def events(role: Annotated[str, Depends(access)]):
+async def events(user: User):
     async with engine.connect() as conn:
         rows = await conn.execute(
             text(
                 CURRENT
                 + f"""SELECT code,state,published,n,listed,{TITLE} AS title,
         code IN (SELECT code FROM active) AS current,
-        coalesce(code=(SELECT selected FROM catalog),false) AS pinned
-        FROM events ORDER BY current DESC, (state='archived'), created_at DESC,code"""
+        coalesce(code=(SELECT selected FROM users WHERE id=:uid),false) AS pinned, (SELECT login FROM users WHERE id=owner_id) AS owner
+        FROM events WHERE :all OR owner_id=:scope ORDER BY current DESC, (state='archived'), created_at DESC,code"""
             ),
-            Labels().model_dump(),
+            Labels().model_dump()
+            | {"uid": user.id, "all": user.is_admin, "scope": user.moderator_for or user.id},
         )
-        return {"role": role, "events": rows.mappings().all()}
+        return {"events": rows.mappings().all()}
 
 
-@api.post("/admin", dependencies=[Depends(manager)])
-async def add(data: NewEvent):
+@api.post("/admin")
+async def add(data: NewEvent, user: Organizer):
     if not await create(
-        data.code, data.content.model_dump() if data.content else None, data.listed
+        data.code, data.content.model_dump() if data.content else None, data.listed, user.id
     ):
         raise HTTPException(409, "Такой код уже используется")
     return {"code": data.code}
 
 
-@api.post("/admin/{code}", dependencies=[Depends(manager)])
-async def settings(code: str, data: Settings):
+@api.post("/admin/{code}", dependencies=[Depends(owner)])
+async def settings(code: str, data: Settings, user: Organizer):
     async with engine.begin() as conn:
         listed = require(
             await conn.scalar(
@@ -345,15 +322,23 @@ async def settings(code: str, data: Settings):
         if data.make_current:
             if not listed or data.state != "open":
                 raise HTTPException(409, "Текущим можно сделать только открытое бинго на главной.")
-            await conn.execute(text("UPDATE catalog SET selected=:code"), {"code": code})
-        elif data.make_current is False or not listed or data.state != "open":
             await conn.execute(
-                text("UPDATE catalog SET selected=NULL WHERE selected=:code"), {"code": code}
+                text("UPDATE users SET selected=:code WHERE id=:uid"),
+                {"code": code, "uid": user.id},
+            )
+        elif not listed or data.state != "open":
+            await conn.execute(
+                text("UPDATE users SET selected=NULL WHERE selected=:code"), {"code": code}
+            )
+        elif data.make_current is False:
+            await conn.execute(
+                text("UPDATE users SET selected=NULL WHERE selected=:code AND id=:uid"),
+                {"code": code, "uid": user.id},
             )
     return {"ok": True}
 
 
-@api.get("/admin/{code}/queue", dependencies=[Depends(access)])
+@api.get("/admin/{code}/queue", dependencies=[Depends(permitted)])
 async def queue(code: str):
     async with engine.connect() as conn:
         result = await conn.execute(
@@ -365,7 +350,7 @@ async def queue(code: str):
         return result.mappings().all()
 
 
-@api.post("/admin/{code}/queue", dependencies=[Depends(access)])
+@api.post("/admin/{code}/queue", dependencies=[Depends(permitted)])
 async def decide(code: str, data: Decision):
     action = "UPDATE phrases SET approved=true" if data.approve else "DELETE FROM phrases"
     async with engine.begin() as conn:

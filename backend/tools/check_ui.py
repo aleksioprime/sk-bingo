@@ -1,6 +1,8 @@
 """Non-destructive smoke test. Use --submit only on a test event."""
 
+import os
 import sys
+from urllib.parse import urlparse
 
 from playwright.sync_api import sync_playwright
 
@@ -39,6 +41,15 @@ with sync_playwright() as pw:
         page.get_by_text("Облако", exact=True).click()
         page.wait_for_selector(".cloud")
     page.goto(url + "/screen")
+    page.get_by_label("Логин").wait_for()
+    if urlparse(url).hostname in ("localhost", "127.0.0.1") and os.getenv("ADMIN_KEY"):
+        page.get_by_label("Логин").fill("admin")
+        page.get_by_label("Пароль").fill(os.environ["ADMIN_KEY"])
+        page.get_by_role("button", name="Войти").click()
+    else:
+        print("Bingo, portrait and protected projector entry OK")
+        browser.close()
+        sys.exit(0)
     page.wait_for_selector(".qr")
     page.keyboard.press("ArrowRight")
     page.wait_for_selector(".big")

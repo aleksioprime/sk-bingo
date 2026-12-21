@@ -48,6 +48,13 @@ export interface Content {
   hints: string[];
   state: string;
 }
+export interface User {
+  id: number;
+  login: string;
+  is_admin: boolean;
+  is_active: boolean;
+  moderator_for: number | null;
+}
 export interface Stats {
   revision: number;
   n: number;
@@ -62,10 +69,8 @@ export const api = "/api/events/" + encodeURIComponent(code);
 export async function request<T>(
   path: string,
   body?: object | string,
-  key?: string,
 ): Promise<T> {
   const headers: Record<string, string> = {};
-  if (key) headers.Authorization = "Bearer " + key;
   if (body) headers["Content-Type"] = "application/json";
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
@@ -79,6 +84,12 @@ export async function request<T>(
     if (response.status === 413)
       throw new Error("Слишком большой файл. Максимум 5 МБ.");
     const result = await response.json();
+    if (
+      response.status === 401 &&
+      path !== "/api/login" &&
+      path !== "/api/password"
+    )
+      window.dispatchEvent(new Event("signed-out"));
     if (!response.ok) throw new Error(result.detail || "Ошибка сервера");
     return result;
   } catch (e) {

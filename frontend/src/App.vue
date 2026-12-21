@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { api, home, code, request, type Content } from "./common";
+import { api, home, code, request, type Content, type User } from "./common";
 import Play from "./Play.vue";
 import Results from "./Results.vue";
 import Screen from "./Screen.vue";
 import Admin from "./Admin.vue";
 import Catalog from "./Catalog.vue";
+import Account from "./Account.vue";
+import Users from "./Users.vue";
+const users = location.pathname === "/users";
+const profile = location.pathname === "/profile";
 const admin = /^\/admin\/?$/.test(location.pathname);
 const catalog =
   location.pathname === "/" || location.pathname === "/index.html";
@@ -13,6 +17,9 @@ const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
   location.pathname,
 );
 const screen = /\/screen\/?$/.test(location.pathname);
+const restricted = catalog || admin || users || profile || screen;
+const user = ref<User>();
+const checking = ref(restricted);
 const view = ref(
   /\/results\/?$/.test(location.pathname)
     ? "Итоги"
@@ -28,24 +35,69 @@ function go(name: string, summary = false) {
   portrait.value = summary;
   window.scrollTo(0, 0);
 }
-if (event)
-  request<Content>(api)
-    .then((result) => {
-      data.value = result;
-      document.title = result.labels.heading + " · СК Бинго";
+async function loadEvent() {
+  try {
+    data.value = await request<Content>(
+      screen ? "/api/admin/" + code + "/screen" : api,
+    );
+    document.title = data.value.labels.heading + " · СК Бинго";
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+function signed(account: User) {
+  user.value = account;
+  error.value = "";
+  if (account.moderator_for && !admin && !profile) {
+    location.replace("/admin");
+    return;
+  }
+  if (screen && event) loadEvent();
+}
+function clear() {
+  user.value = undefined;
+  data.value = undefined;
+  error.value = "";
+  document.title = "СК Бинго";
+}
+async function logout() {
+  try {
+    await request("/api/logout", {});
+    clear();
+    location.replace("/");
+  } catch (e) {
+    error.value = (e as Error).message;
+  }
+}
+if (restricted) {
+  window.addEventListener("signed-out", clear);
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+  });
+  request<User>("/api/me")
+    .then(signed)
+    .catch((e) => {
+      if (e.message !== "Войдите в учётную запись") error.value = e.message;
     })
-    .catch((e) => (error.value = e.message));
+    .finally(() => (checking.value = false));
+} else if (event) loadEvent();
 </script>
 <template>
-  <div class="demo" v-if="event && code === 'demo'">
+  <div class="demo" v-if="(!restricted || user) && event && code === 'demo'">
     Репетиция · тестовые ответы сохраняются отдельно
   </div>
   <main>
     <header>
       <img src="/logo.png" alt="Международная гимназия Сколково" />
-      <a v-if="catalog" href="/admin">Управление</a>
-      <a v-else href="/">Все бинго</a>
-      <nav v-if="event">
+      <nav v-if="user && !screen" class="account">
+        <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
+        <a v-if="!admin" href="/admin">Управление</a>
+        <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
+        <a href="/profile" title="Сменить пароль">{{ user.login }}</a>
+        <button class="small" @click="logout">Выйти</button>
+      </nav>
+      <a v-if="event && (!screen || user)" href="/">Все бинго</a>
+      <nav v-if="event && (!screen || user)">
         <button
           v-for="name in [screen ? 'Ведущий' : 'Моё бинго', 'Итоги', 'Облако']"
           :key="name"
@@ -56,14 +108,20 @@ if (event)
         </button>
       </nav>
     </header>
-    <Catalog v-if="catalog" />
-    <Admin v-else-if="admin" />
+    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="checking">Проверяем вход…</p>
+    <Account v-else-if="restricted && !user" @signed="signed" />
+    <Account v-else-if="profile" profile />
+    <Users v-else-if="users && user?.is_admin" :me="user" />
+    <p v-else-if="users">Нужен доступ администратора</p>
+    <Catalog v-else-if="catalog && !user?.moderator_for" />
+    <Admin v-else-if="admin && user" :user="user" />
     <p v-else-if="!event">
       Страница не найдена. <a href="/">Открыть список бинго</a>
     </p>
-    <p v-else-if="error" role="alert">{{ error }}</p>
-    <p v-else-if="!data">Загружаем бинго…</p>
-    <template v-else>
+
+    <p v-else-if="!data && !error">Загружаем бинго…</p>
+    <template v-else-if="data">
       <Play
         v-if="view === 'Моё бинго'"
         :data="data"
@@ -90,3 +148,17 @@ if (event)
   </main>
   <img alt="" class="city" src="/city.webp" />
 </template>
+
+<style scoped>
+.account {
+  gap: 16px;
+  font-weight: bold;
+  font-size: 16px;
+}
+.account a {
+  text-decoration: none;
+}
+.account a:hover {
+  text-decoration: underline;
+}
+</style>

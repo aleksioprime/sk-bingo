@@ -16,7 +16,6 @@ import { cardPNG } from "./portrait";
 
 const props = defineProps<{
   code: string;
-  accessKey: string;
   hasVotes: boolean;
   imported?: Content;
 }>();
@@ -213,17 +212,16 @@ async function save() {
   busy.value = true;
   try {
     if (copy.value)
-      await request(
-        "/api/admin",
-        { code: newCode.value, content, listed: listed.value },
-        props.accessKey,
-      );
+      await request("/api/admin", {
+        code: newCode.value,
+        content,
+        listed: listed.value,
+      });
     else
-      await request(
-        "/api/admin/" + props.code + "/content",
-        { revision, content },
-        props.accessKey,
-      );
+      await request("/api/admin/" + props.code + "/content", {
+        revision,
+        content,
+      });
     initial.value = JSON.stringify(data.value);
     emit("saved", copy.value ? newCode.value : props.code);
   } catch (e) {

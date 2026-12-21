@@ -9,16 +9,18 @@ from playwright.sync_api import sync_playwright
 base = "http://localhost:5196"
 code = "editor-" + uuid4().hex[:8]
 key = os.environ["ADMIN_KEY"]
-auth = {"Authorization": "Bearer " + key}
-httpx.post(base + "/api/admin", headers=auth, json={"code": code}).raise_for_status()
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
     page = browser.new_page(viewport={"width": 1280, "height": 920})
     page.set_default_timeout(6000)
     page.on("pageerror", lambda e: print("ERROR", e))
     page.goto(base + "/admin?event=" + code)
+    page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(key)
     page.get_by_text("Войти").click()
+    page.get_by_label("Код нового мероприятия").fill(code)
+    page.get_by_role("button", name="Создать по шаблону репетиции").click()
+    page.locator("select").first.locator(f'option[value="{code}"]').wait_for(state="attached")
     edit = page.get_by_text("Редактировать вопросы и карточки")
     edit.click()
     page.wait_for_selector("aside img")

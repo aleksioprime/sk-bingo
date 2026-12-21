@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.exchange import decode_event, export_event
-from app.main import admin, app, moderator
+from app.main import app
 
 fixture = Path(__file__).resolve().parents[2] / "frontend/src/event-template.json"
 preview = "/api/admin/json/preview"
@@ -28,10 +28,10 @@ def test_bad_files(data):
         decode_event(data)
 
 
-def test_admin_exchange():
-    auth = {"Authorization": "Bearer " + admin}
-    mod = {"Authorization": "Bearer " + moderator}
+def test_admin_exchange(login):
     with TestClient(app) as c:
+        auth = login(c)
+        mod = login(c, "moderator")
         data = json.loads(fixture.read_bytes())
         assert c.post(preview, json=data, headers=mod).status_code == 403
         assert c.post(preview, json=data | {"n": 1}, headers=auth).status_code == 422

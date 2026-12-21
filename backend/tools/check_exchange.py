@@ -12,6 +12,7 @@ with sync_playwright() as pw:
     page = browser.new_page(viewport={"width": 375, "height": 812})
     page.set_default_timeout(6000)
     page.goto("http://localhost:5196/admin?event=demo")
+    page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(os.environ["ADMIN_KEY"])
 
     def click(text):

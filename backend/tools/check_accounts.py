@@ -1,0 +1,60 @@
+"""Create an organizer on the local stand and exercise both login roles and guest access."""
+
+import os
+from uuid import uuid4
+
+from playwright.sync_api import sync_playwright
+
+base = "http://localhost:5196"
+name = "org-" + uuid4().hex[:8]
+secret = uuid4().hex
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel="chrome", args=["--no-proxy-server"])
+
+    def tab():
+        p = browser.new_page(viewport={"width": 360, "height": 812})
+        p.set_default_timeout(6000)
+        return p
+
+    def login(p, user, password):
+        p.goto(base)
+        p.get_by_label("Логин").fill(user)
+        p.get_by_label("Пароль").fill(password)
+        p.get_by_role("button", name="Войти").click()
+        p.get_by_role("heading", name="Все бинго").wait_for()
+
+    admin = tab()
+    login(admin, "admin", os.environ["ADMIN_KEY"])
+    admin.get_by_role("link", name="Пользователи").click()
+    admin.get_by_text("Добавить пользователя").click()
+    admin.get_by_label("Логин").fill(name)
+    admin.get_by_label("Пароль").fill(secret)
+    admin.get_by_text("Создать пользователя").click()
+    admin.get_by_role("status").wait_for()
+    org = tab()
+    login(org, name, secret)
+    org.get_by_text("Пока нет мероприятий").wait_for()
+    assert org.get_by_text("Пользователи").count() == 0
+    org.get_by_text("Создать бинго").click()
+    org.get_by_text("Новое бинго с нуля").click()
+    org.get_by_label("Код мероприятия").fill(name)
+    org.get_by_text("Создать мероприятие").click()
+    org.get_by_text("Изменения сохранены · " + name).wait_for()
+    org.get_by_role("link", name="Все бинго").click()
+    org.locator(".current .project").click()
+    org.wait_for_selector(".qr")
+    guest = tab()
+    guest.goto(base + "/e/" + name)
+    guest.wait_for_selector(".row")
+    guest.goto(base + "/e/" + name + "/screen")
+    guest.get_by_label("Логин").wait_for()
+    admin.locator(".box").filter(has_text=name).get_by_text("Изменить").click()
+    admin.get_by_label("Вход разрешён").uncheck()
+    admin.get_by_text("Сохранить", exact=True).click()
+    admin.get_by_text("Изменения сохранены · " + name).wait_for()
+    org.goto(base)
+    org.get_by_label("Логин").wait_for()
+    admin.get_by_text("Выйти", exact=True).click()
+    admin.get_by_label("Логин").wait_for()
+    print("Accounts, ownership, guest, session revocation and logout verified")
+    browser.close()

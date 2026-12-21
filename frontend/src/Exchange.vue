@@ -5,7 +5,6 @@ import { download } from "./download";
 import example from "./event-template.json";
 
 const props = defineProps<{
-  accessKey: string;
   code: string;
   canReplace: boolean;
 }>();
@@ -67,7 +66,6 @@ async function preview(replace: boolean) {
     const clean = await request<Omit<Content, "revision" | "state">>(
       "/api/admin/json/preview",
       source.value,
-      props.accessKey,
     );
     const current = replace
       ? await request<Content>("/api/events/" + props.code)
