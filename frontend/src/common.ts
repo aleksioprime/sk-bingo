@@ -34,6 +34,7 @@ export interface BingoRun {
   ended: string | null;
 }
 export interface Content {
+  can_manage?: boolean;
   join_code?: string;
   revision: number;
   labels: Record<

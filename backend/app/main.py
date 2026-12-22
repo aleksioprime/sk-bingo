@@ -22,6 +22,7 @@ from app.auth import (
     administrator,
     engine,
     manager,
+    optional_access,
     owner,
     permitted,
     router,
@@ -206,26 +207,31 @@ async def directory(user: Organizer):
 
 
 @api.get("/events/{code}")
-async def event(code: str):
-    return await questionnaire(code, screen=False)
+async def event(code: str, viewer: Annotated[dict | None, Depends(optional_access)]):
+    return await questionnaire(code, screen=False, viewer=viewer)
 
 
-async def questionnaire(code: str, *, screen: bool):
+async def questionnaire(code: str, *, screen: bool, viewer=None):
     async with engine.connect() as conn:
         row = require(
             (
                 await conn.execute(
                     text(
-                        "SELECT content,state,revision,join_code,template_code FROM events WHERE code=:code AND template_code IS NOT NULL"
+                        """SELECT content,state,revision,join_code,template_code,owner_id
+                        FROM events WHERE code=:code AND template_code IS NOT NULL"""
                     ),
                     {"code": code},
                 )
             ).first()
         )
+        can_manage = (
+            viewer and not viewer.moderator_for and (viewer.is_admin or viewer.id == row.owner_id)
+        )
         return {
             **Content.model_validate(row.content).model_dump(),
             "state": row.state,
             "revision": row.revision,
+            **({"can_manage": True} if can_manage else {}),
             **({"join_code": row.join_code, "template_code": row.template_code} if screen else {}),
         }
 

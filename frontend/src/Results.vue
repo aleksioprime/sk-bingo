@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BottomBar from "./BottomBar.vue";
 import { layout, options } from "./common";
 import { computed, watch, ref } from "vue";
 import {
@@ -185,7 +186,7 @@ function csv() {
           >
           <p>{{ data.hints[j] }}</p>
         </div>
-        <div class="actions-row bottom">
+        <BottomBar class="actions-row">
           <button
             @click="idx = (idx + questions.length - 1) % questions.length"
           >
@@ -194,7 +195,7 @@ function csv() {
           ><button class="primary" @click="idx = (idx + 1) % questions.length">
             Дальше →
           </button>
-        </div>
+        </BottomBar>
       </template></template
     ></template
   >

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { request, type User } from "./common";
-import Join from "./Join.vue";
-const props = defineProps<{ profile?: boolean; user?: User; join?: boolean }>();
+const props = defineProps<{ profile?: boolean; user?: User }>();
 const emit = defineEmits<{ signed: [user: User] }>();
 const login = ref(props.user?.login ?? ""),
   name = ref(props.user?.display_name ?? ""),
@@ -40,10 +39,8 @@ async function submit() {
 const changed = new URLSearchParams(location.search).has("changed");
 </script>
 <template>
-  <h1 v-if="join" class="brand">СК Бинго</h1>
-  <section :class="{ both: join }">
-    <Join v-if="join" />
-    <div v-else>
+  <section>
+    <div>
       <div class="over">СК Бинго</div>
       <h1>{{ profile ? "Смена пароля" : "Вход для организаторов" }}</h1>
       <p v-if="profile">
@@ -56,7 +53,6 @@ const changed = new URLSearchParams(location.search).has("changed");
       </p>
     </div>
     <form class="box" @submit.prevent="submit">
-      <h2 v-if="join">Организаторам</h2>
       <p v-if="changed && !profile" role="status">
         Пароль изменён. Войдите с новым паролем.
       </p>
@@ -113,21 +109,6 @@ const changed = new URLSearchParams(location.search).has("changed");
   </section>
 </template>
 <style scoped>
-.brand {
-  max-width: 980px;
-  margin: clamp(20px, 4vw, 48px) auto 22px;
-  color: #281741;
-}
-section.both {
-  gap: 20px;
-  align-items: stretch;
-  margin-top: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.both h2 {
-  font-size: clamp(26px, 3.3vw, 38px);
-  margin: 0 0 24px;
-}
 section {
   display: grid;
   grid-template-columns: 1fr 0.9fr;
@@ -161,15 +142,7 @@ button {
   margin-top: 5px;
 }
 @media (max-width: 780px) {
-  .brand {
-    max-width: 480px;
-    margin-bottom: 16px;
-  }
-  .both h2 {
-    margin-bottom: 16px;
-  }
-  section,
-  section.both {
+  section {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
     max-width: 480px;

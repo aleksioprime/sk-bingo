@@ -267,7 +267,13 @@ def test_accounts(login):
             ]
         assert c.post("/api/admin/" + first + "/runs", headers=other, json={}).status_code == 403
         run = launch(c, author, first)["code"]
-        assert c.get("/api/events/" + run).is_success
+        public = "/api/events/" + run
+        for headers in [admin, author]:
+            assert c.get(public, headers=headers).raise_for_status().json()["can_manage"] is True
+        for headers in [{}, {"Cookie": "bingo_session=expired"}, other, login(c, "moderator")]:
+            info = c.get(public, headers=headers).raise_for_status().json()
+            assert not info.get("can_manage")
+            assert "owner_id" not in info and "join_code" not in info
         assert c.post(
             "/api/events/" + run + "/vote", json={"token": uuid4().hex, "answers": [0] * 16}
         ).is_success

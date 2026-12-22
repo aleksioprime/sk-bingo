@@ -7,7 +7,7 @@ from playwright.sync_api import sync_playwright
 base = "http://localhost:5196"
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", args=["--no-proxy-server"])
-    host = browser.new_page(viewport={"width": 1280, "height": 720})
+    host = browser.new_context(viewport={"width": 1280, "height": 720}).new_page()
     host.set_default_timeout(6000)
     host.goto(base + "/login")
     assert host.locator("#join-code").count() == 0
@@ -26,11 +26,13 @@ with sync_playwright() as pw:
     guest = browser.new_page(viewport={"width": 320, "height": 720})
     guest.set_default_timeout(6000)
     guest.goto(base)
-    guest.get_by_label("Код бинго").wait_for()
+    guest.wait_for_url(base + "/login")
     guest.get_by_label("Логин").wait_for()
+    assert guest.locator("#join-code").count() == 0
     entry = host.locator('a[href="/join"]')
     assert entry.inner_text() == "localhost:5196/join"
-    guest.goto(base + "/join")
+    guest.locator('a[href="/join"]').click()
+    guest.wait_for_url(base + "/join")
     field = guest.get_by_label("Код бинго")
     field.wait_for()
     assert guest.locator("input[type=password]").count() == 0
@@ -45,13 +47,42 @@ with sync_playwright() as pw:
     field.press("Enter")
     guest.wait_for_selector(".row")
     assert guest.url == target
+    assert guest.locator(".player-base a").count() == 0
+    assert guest.locator('header a[href="/join"]').is_visible()
     assert guest.context.request.get(base + "/api/events").status == 401
     cells = host.locator(".board .row button")
     assert cells.count() == guest.locator(".row button").count() == 20
-    assert cells.last.evaluate("b=>b.getBoundingClientRect().bottom<=innerHeight")
+    assert cells.last.evaluate(
+        "b=>b.getBoundingClientRect().bottom<=document.querySelector('.dock').getBoundingClientRect().top"
+    )
     host.get_by_role("button", name="Увеличить QR-код").click()
     host.locator(".entry .qr").wait_for()
     host.get_by_text("← Всё поле").click()
+    guest.evaluate("window.scrollTo(0, 170)")
+    assert guest.locator("header").evaluate("h=>h.getBoundingClientRect().top===0")
+    at_bottom = "d=>Math.abs(d.getBoundingClientRect().bottom-innerHeight)<1"
+    assert guest.locator(".dock").evaluate(at_bottom)
+    guest.set_viewport_size({"width": 375, "height": 740})
+    guest.locator(".row button").last.click()
+    assert guest.locator(".question-nav").evaluate(at_bottom)
+    guest.evaluate("window.scrollTo(0,document.documentElement.scrollHeight)")
+    assert guest.locator(".question-nav").evaluate(at_bottom)
+    assert guest.locator(".opts button").last.evaluate(
+        "b=>b.getBoundingClientRect().bottom<=document.querySelector('.player-base').getBoundingClientRect().top"
+    )
+    organizer = host.context.new_page()
+    organizer.set_viewport_size({"width": 375, "height": 740})
+    organizer.goto(target)
+    organizer.locator(".row button").last.click()
+    assert organizer.locator(".player-base a").all_text_contents() == ["Ведущий", "Модерация"]
+    for page in [organizer, guest]:
+        page.wait_for_function("""() => {
+            const base = document.querySelector('.player-base').getBoundingClientRect()
+            const dock = document.querySelector('.question-nav').getBoundingClientRect()
+            return Math.abs(base.bottom - dock.top) < 1 && Math.abs(dock.bottom - innerHeight) < 1
+        }""")
+    organizer.close()
+    guest.get_by_text("← Всё поле").click()
     guest.locator(".row button").first.click()
     question = guest.locator(".box h3").inner_text()
     cells.nth(12).click()

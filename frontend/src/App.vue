@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted, onUnmounted } from "vue";
 import {
   api,
   home,
@@ -34,6 +34,15 @@ const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
 );
 const screen = /\/screen\/?$/.test(location.pathname);
 const restricted = loginPage || catalog || admin || users || profile || screen;
+const header = ref<HTMLElement>();
+const measureHeader = new ResizeObserver(([entry]) => {
+  document.documentElement.style.setProperty(
+    "--header-height",
+    entry.target.getBoundingClientRect().height + "px",
+  );
+});
+onMounted(() => measureHeader.observe(header.value!));
+onUnmounted(() => measureHeader.disconnect());
 const user = ref<User>();
 const checking = ref(restricted);
 const view = ref(
@@ -110,13 +119,16 @@ async function logout() {
   try {
     await request("/api/logout", {});
     clear();
-    location.replace("/");
+    location.replace("/login");
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
 if (restricted) {
-  window.addEventListener("signed-out", clear);
+  window.addEventListener("signed-out", () => {
+    clear();
+    if (catalog) location.replace("/login");
+  });
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) location.reload();
   });
@@ -126,12 +138,23 @@ if (restricted) {
       if (e.message !== "Войдите в учётную запись") error.value = e.message;
     })
     .finally(() => (checking.value = false));
-} else if (event) loadEvent();
+} else if (event) {
+  loadEvent();
+  document.addEventListener("visibilitychange", async () => {
+    const current = data.value;
+    if (document.hidden || !current?.can_manage || removed.value) return;
+    try {
+      current.can_manage = (await request<Content>(api)).can_manage;
+    } catch {
+      current.can_manage = false;
+    }
+  });
+}
 </script>
 <template>
   <ActionDialog />
   <main>
-    <header>
+    <header ref="header" :class="{ pinned: data || (user && !screen) }">
       <img src="/logo.png" alt="Международная гимназия Сколково" />
       <a v-if="joinPage" href="/login">Организаторам</a>
       <nav v-if="user && !screen" class="account" @click="navigate">
@@ -154,7 +177,8 @@ if (restricted) {
         :class="{ connected: status === 'На связи' }"
         >{{ status }}</span
       >
-      <a v-if="event && (!screen || user)" href="/">Все бинго</a>
+      <a v-if="event && (data?.can_manage || user)" href="/">Все бинго</a>
+      <a v-else-if="event && !screen" href="/join">Ввести код</a>
       <nav v-if="event && (!screen || user)">
         <button
           v-for="name in [screen ? 'Ведущий' : 'Моё бинго', 'Итоги', 'Облако']"
@@ -173,8 +197,14 @@ if (restricted) {
       <h1>СК Бинго</h1>
       <Join />
     </section>
-    <p v-else-if="checking || (loginPage && user)">Проверяем вход…</p>
-    <Account v-else-if="restricted && !user" :join="catalog" @signed="signed" />
+    <p
+      v-else-if="
+        checking || (loginPage && user) || (catalog && !user && !error)
+      "
+    >
+      Проверяем вход…
+    </p>
+    <Account v-else-if="restricted && !user" @signed="signed" />
     <Account v-else-if="profile" profile :user="user" />
     <Users v-else-if="users && user?.is_admin" :me="user" />
     <p v-else-if="users">Нужен доступ администратора</p>
@@ -189,7 +219,11 @@ if (restricted) {
       Сессия удалена. <a href="/join">Ввести другой код</a>
     </p>
     <template v-else-if="data">
-      <div v-if="!screen" v-show="view === 'Моё бинго'">
+      <div
+        v-if="!screen"
+        v-show="view === 'Моё бинго'"
+        :class="{ hiddenPlay: view !== 'Моё бинго' }"
+      >
         <Play :data="data" :portrait="portrait" @cloud="go('Облако')" />
       </div>
       <Screen
@@ -206,13 +240,16 @@ if (restricted) {
         :screen="screen"
         @go="go"
       />
-      <footer v-if="!screen" class="line foot">
-        <a :href="home + '/screen'">Ведущий</a
-        ><a :href="'/admin?session=' + encodeURIComponent(code)">Модерация</a>
-      </footer>
     </template>
   </main>
-  <img alt="" class="city" src="/city.webp" />
+  <div v-if="data && !screen && !removed" class="player-base">
+    <footer v-if="data.can_manage" class="line foot">
+      <a :href="home + '/screen'">Ведущий</a
+      ><a :href="'/admin?session=' + encodeURIComponent(code)">Модерация</a>
+    </footer>
+    <img alt="" class="city" src="/city.webp" />
+  </div>
+  <img v-else alt="" class="city" src="/city.webp" />
 </template>
 
 <style scoped>
@@ -294,5 +331,107 @@ if (restricted) {
 }
 .account a:hover {
   text-decoration: underline;
+}
+@media screen {
+  .player-base {
+    position: fixed;
+    bottom: var(--bar-space, 0px);
+    inset-inline: 0;
+    background: white;
+    z-index: 3;
+  }
+  .player-base .city {
+    height: var(--city-height);
+    margin: 0 auto;
+    object-fit: contain;
+    object-position: center bottom;
+  }
+  .player-base .foot {
+    width: min(1120px, 94%);
+    margin: auto;
+    height: 38px;
+    padding: 0;
+  }
+
+  .pinned {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    background: white;
+    padding-block: 10px;
+    box-shadow:
+      0 -1px 0 white,
+      0 6px 12px -12px #28174166;
+  }
+  .pinned img {
+    width: 152px;
+  }
+  .pinned .identity a {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: min(28vw, 320px);
+  }
+}
+@media screen and (max-width: 980px) {
+  .pinned:has(.account) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 8px;
+  }
+  .pinned .account {
+    display: contents;
+  }
+  .pinned .identity {
+    grid-area: 1/2;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .pinned .identity a {
+    max-width: 100%;
+  }
+  .pinned .links {
+    grid-area: 2/1/3/3;
+    gap: 8px 14px;
+  }
+  .pinned .links:empty {
+    display: none;
+  }
+}
+@media screen and (max-width: 740px) {
+  .pinned {
+    padding-block: 7px;
+    gap: 6px 10px;
+  }
+  .pinned img {
+    width: 104px;
+  }
+  .pinned .links {
+    font-size: 14px;
+    gap: 6px 12px;
+  }
+  .pinned .identity {
+    font-size: 14px;
+  }
+  .pinned .identity button {
+    padding: 9px;
+  }
+  .pinned .connection,
+  .pinned > a {
+    font-size: 13px;
+  }
+  .pinned nav:not(.account) {
+    flex: 1 0 auto;
+    justify-content: center;
+  }
+  .pinned nav:not(.account) button {
+    flex: 1;
+    min-height: 38px;
+  }
+}
+@media screen and (max-height: 480px) {
+  .pinned {
+    position: static;
+  }
 }
 </style>

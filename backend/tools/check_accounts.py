@@ -55,6 +55,7 @@ with sync_playwright() as pw:
     org.goto(base)
     org.get_by_label("Логин").wait_for()
     admin.get_by_text("Выйти", exact=True).click()
+    admin.wait_for_url(base + "/login")
     admin.get_by_label("Логин").wait_for()
     print("Accounts, ownership, guest, session revocation and logout verified")
     browser.close()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BottomBar from "./BottomBar.vue";
 import { ask } from "./dialog";
 import { layout, options } from "./common";
 import { computed, ref, onUnmounted, watch } from "vue";
@@ -153,7 +154,18 @@ resume();
           : n === total
             ? "Бинго собрано!"
             : "Выберите номер на экране"
-      }}</b><span class="status">{{ n }} / {{ total }}</span>
+      }}</b>
+    </div>
+    <p class="muted">
+      {{ data.labels.instructions }}
+    </p>
+    <BingoBoard
+      :data="data"
+      :marked="(index) => s.a[index] != null"
+      @pick="go"
+    />
+    <BottomBar class="line">
+      <span class="status">Ответов · {{ n }} / {{ total }}</span>
       <button
         class="primary"
         @click="go(s.sent ? summary : n === total ? total : s.a.indexOf(null))"
@@ -168,15 +180,7 @@ resume();
                 : "Начать →"
         }}
       </button>
-    </div>
-    <p class="muted">
-      {{ data.labels.instructions }}
-    </p>
-    <BingoBoard
-      :data="data"
-      :marked="(index) => s.a[index] != null"
-      @pick="go"
-    />
+    </BottomBar>
     <div class="line foot">
       <small
         >{{ storage ? "Ответы сохранены в этом браузере. " : ""
@@ -187,12 +191,9 @@ resume();
     </div>
   </template>
   <template v-else-if="step < total">
-    <div class="line bottom">
-      <button class="small" @click="go(-1)">← Всё поле</button
-      ><b>{{ num(step) }} / {{ total }}</b>
-    </div>
     <div class="box" :style="colors(j)">
       <div class="over">
+        {{ num(step) }} / {{ total }} ·
         {{ r.bonus ? "Бонус · только для себя" : "Раунд " + num(j) }}　/　{{
           r.title
         }}
@@ -216,13 +217,16 @@ resume();
           <b>{{ s.a[step] === k ? "✓" : k + 1 }}</b>{{ o }}
         </button>
       </div>
-      <div class="line">
-        <button v-if="step" class="small" @click="go(step - 1)">← Назад</button
-        ><button class="small" @click="next">
+    </div>
+    <BottomBar class="line question-nav">
+      <button class="small" @click="go(-1)">← Всё поле</button>
+      <div class="actions-row">
+        <button v-if="step" class="small" @click="go(step - 1)">← Назад</button>
+        <button class="small primary" @click="next">
           {{ step === total - 1 ? "Завершить →" : "Дальше →" }}
         </button>
       </div>
-    </div>
+    </BottomBar>
   </template>
   <template v-else-if="step === total">
     <div class="line bottom">
@@ -304,3 +308,15 @@ resume();
   >
   <Portrait v-else :data="data" @back="go(total)" @cloud="$emit('cloud')" />
 </template>
+
+<style scoped>
+@media (max-width: 520px) {
+  .question-nav .actions-row {
+    justify-content: flex-end;
+  }
+  .question-nav button {
+    padding-inline: 8px;
+    font-size: 13px;
+  }
+}
+</style>

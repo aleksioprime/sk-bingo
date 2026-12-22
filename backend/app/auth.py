@@ -72,9 +72,11 @@ def digest(request):
     return hashlib.sha256(request.cookies.get(cookie, "").encode()).hexdigest()
 
 
-async def access(request: Request):
+async def optional_access(request: Request):
+    if not request.cookies.get(cookie):
+        return None
     async with engine.connect() as conn:
-        user = (
+        return (
             (
                 await conn.execute(
                     text(f"""SELECT {fields} FROM users JOIN sessions ON user_id=id
@@ -85,6 +87,10 @@ async def access(request: Request):
             .mappings()
             .first()
         )
+
+
+async def access(request: Request):
+    user = await optional_access(request)
     if not user:
         raise HTTPException(401, "Войдите в учётную запись")
     return user

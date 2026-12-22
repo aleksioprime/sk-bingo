@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BottomBar from "./BottomBar.vue";
 import { confirmEnd } from "./dialog";
 import { layout, options } from "./common";
 import { computed, ref, onUnmounted, nextTick } from "vue";
@@ -172,7 +173,7 @@ onUnmounted(() => {
       }}
     </p>
   </div>
-  <div class="line bottom">
+  <BottomBar class="line host-nav">
     <b class="status">Анкет · {{ n }}</b>
     <div class="actions-row">
       <template v-if="i === -1">
@@ -208,8 +209,8 @@ onUnmounted(() => {
         </button>
       </template>
     </div>
-  </div>
-  <div class="line bottom">
+  </BottomBar>
+  <div class="line management">
     <a :href="'/admin?session=' + code + '#history'">История и модерация</a>
     <button
       class="small"
@@ -225,6 +226,18 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.management {
+  margin-top: 16px;
+}
+@media (max-width: 520px) {
+  .host-nav {
+    justify-content: center;
+  }
+  .host-nav .actions-row {
+    justify-content: center;
+  }
+}
+
 .board-heading,
 .join-panel {
   display: flex;

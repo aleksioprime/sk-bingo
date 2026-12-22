@@ -550,3 +550,113 @@ p {
     box-shadow: none;
   }
 }
+
+@media screen {
+  html {
+    --header-height: 66px;
+    --rounds-height: 0px;
+    scroll-padding-top: calc(
+      var(--header-height) + var(--rounds-height) + 10px
+    );
+    scroll-padding-bottom: calc(
+      var(--bar-space, 0px) + var(--player-space, 0px) + 12px
+    );
+  }
+  html:has(.player-base) {
+    --city-height: min(13vw, 7dvh, 78px);
+    --player-space: var(--city-height);
+  }
+  html:has(.player-base .foot) {
+    --player-space: calc(var(--city-height) + 38px);
+  }
+  html:has(.dock):not(:has(.hiddenPlay .dock)),
+  html:has(main > .dock) {
+    --bar-space: var(--dock-height, 70px);
+  }
+  #app {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: calc(var(--bar-space, 0px) + var(--player-space, 0px));
+  }
+  main {
+    flex: 1 0 auto;
+  }
+  html:has(.round-tabs) {
+    --rounds-height: 64px;
+  }
+  .dock {
+    position: fixed;
+    bottom: 0;
+    inset-inline: 0;
+    margin: 0;
+    z-index: 4;
+    background: white;
+    padding: 10px max(3%, (100% - 1120px)/2)
+      calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid #e6ddf4;
+    box-shadow: 0 -10px 20px -20px #28174188;
+  }
+  .dock button {
+    min-height: 42px;
+  }
+}
+@media screen and (max-width: 740px) {
+  .dock {
+    padding-top: 8px;
+    padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    gap: 7px;
+  }
+  .dock button {
+    padding: 10px 11px;
+    font-size: 14px;
+  }
+  .dock .actions-row {
+    gap: 7px;
+  }
+  .dock .status {
+    font-size: 13px;
+  }
+  .dock.actions-row > button {
+    flex-grow: 1;
+  }
+}
+@media screen and (max-width: 520px) {
+  .dock .actions-row {
+    flex: auto;
+  }
+  .dock .actions-row button {
+    flex: 1 0 auto;
+  }
+  .dock button {
+    padding-inline: 9px;
+  }
+  .dock .status {
+    font-size: 12px;
+  }
+}
+@media screen and (max-height: 480px) {
+  html {
+    scroll-padding-top: 8px;
+  }
+  .dock {
+    padding-top: 5px;
+    padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media screen and (max-width: 740px), screen and (max-height: 480px) {
+  .editor .dock.copying,
+  body:has(input:not([type="checkbox"]):focus, textarea:focus) .editor .dock {
+    position: static;
+    padding-inline: 0;
+  }
+  html:has(.editor .dock.copying),
+  html:has(.editor :is(input:not([type="checkbox"]), textarea):focus) {
+    --bar-space: 0px;
+  }
+}
+@media print {
+  .dock {
+    display: none;
+  }
+}

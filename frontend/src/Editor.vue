@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import BottomBar from "./BottomBar.vue";
 import { ask, beforeLeave } from "./dialog";
 import ChoiceSelect from "./ChoiceSelect.vue";
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch, nextTick } from "vue";
 import MoveControls from "./MoveControls.vue";
 import {
   blankEvent,
@@ -208,8 +209,24 @@ function discard() {
     danger: true,
   });
 }
+const tabs = ref<HTMLElement>();
 function selectRound(l: number) {
   j.value = l;
+  nextTick(() => {
+    const row = tabs.value;
+    if (!row) return;
+    const active = row.querySelector<HTMLElement>(".on");
+    if (active)
+      row.scrollLeft =
+        active.offsetLeft - (row.clientWidth - active.offsetWidth) / 2;
+    const workspace = row.nextElementSibling;
+    if (
+      workspace &&
+      workspace.getBoundingClientRect().top <
+        row.getBoundingClientRect().bottom - 1
+    )
+      workspace.scrollIntoView({ block: "start" });
+  });
   k.value = 0;
   v.value = data.value?.R[l]?.bonus ? 1 : 0;
 }
@@ -341,7 +358,7 @@ if (props.imported) {
         + Добавить раунд
       </button>
     </div>
-    <div class="chips">
+    <div class="chips round-tabs" ref="tabs">
       <button
         v-for="(item, l) in data.R"
         :key="l"
@@ -625,7 +642,7 @@ if (props.imported) {
         >
       </aside>
     </div>
-    <div class="actions">
+    <BottomBar class="actions" :class="{ copying: copy }">
       <p class="warn" role="alert" v-if="error">{{ error }}</p>
       <div class="actions-row">
         <label v-if="code"
@@ -655,7 +672,7 @@ if (props.imported) {
           }}
         </button>
       </div>
-    </div>
+    </BottomBar>
   </fieldset>
 </template>
 <style scoped>
@@ -740,7 +757,7 @@ textarea {
 }
 .editor input,
 .editor textarea {
-  scroll-margin-bottom: 110px;
+  scroll-margin-bottom: 24px;
 }
 .workspace {
   display: grid;
@@ -750,14 +767,17 @@ textarea {
 aside {
   position: sticky;
   align-self: start;
-  top: 8px;
+  top: calc(var(--header-height) + var(--rounds-height) + 8px);
   text-align: center;
   padding: 10px 0;
   overflow-wrap: anywhere;
 }
 aside img {
   display: block;
-  max-height: calc(100vh - 245px);
+  max-height: max(
+    180px,
+    calc(100dvh - var(--header-height) - var(--rounds-height) - 255px)
+  );
   max-width: 100%;
   margin: 12px auto;
   box-shadow: 0 6px 36px #38157418;
@@ -777,13 +797,31 @@ aside img {
   color: var(--c);
   background: var(--t) !important;
 }
-.actions {
-  position: sticky;
-  bottom: 0;
-  background: white;
-  box-shadow: 0 -6px 22px #38157410;
-  padding: 12px 4px;
-  z-index: 1;
+@media screen and (min-height: 481px) {
+  .round-tabs {
+    position: sticky;
+    z-index: 5;
+    top: var(--header-height);
+    background: white;
+    padding: 10px 3px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding-inline: 6px;
+    border-bottom: 1px solid #e6ddf4;
+  }
+  .round-tabs button {
+    flex: none;
+    margin: 0;
+  }
+  .round-tabs button:focus-visible {
+    outline-offset: -3px;
+  }
+}
+@media screen and (max-height: 480px) {
+  aside {
+    position: static;
+  }
 }
 .actions input:not([type="checkbox"]) {
   flex: 1;
@@ -802,9 +840,23 @@ aside img {
   aside {
     position: static;
   }
-  .actions {
+  .actions.copying {
     position: static;
   }
+  .actions .actions-row {
+    gap: 6px;
+  }
+  .actions .actions-row label {
+    font-size: 14px;
+  }
+  .actions .actions-row label:has(input[type="checkbox"]) {
+    min-height: 26px;
+  }
+  .round-tabs button {
+    font-size: 14px;
+    padding: 10px 12px;
+  }
+
   .actions button {
     width: 100%;
   }
