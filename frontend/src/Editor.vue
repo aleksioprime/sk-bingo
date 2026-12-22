@@ -376,7 +376,7 @@ if (props.imported) {
       </button>
     </div>
     <div class="workspace">
-      <div v-if="j < data.R.length" :style="colors(j)" :key="j">
+      <div v-if="j < data.R.length" :style="colors(j)" :key="'round-' + j">
         <div class="box settings">
           <div class="line">
             <h3>{{ round.title }}</h3>
@@ -571,7 +571,7 @@ if (props.imported) {
           </button>
         </div>
       </div>
-      <div v-else>
+      <div v-else key="final">
         <div class="box">
           <h3>Начальный экран</h3>
           <label v-for="(title, name) in labelFields" :key="name"
@@ -715,6 +715,10 @@ if (props.imported) {
 .editor input:not([type="checkbox"]),
 .editor textarea {
   display: block;
+}
+.seed button {
+  flex: none;
+  white-space: nowrap;
 }
 .seed input {
   min-width: 0;

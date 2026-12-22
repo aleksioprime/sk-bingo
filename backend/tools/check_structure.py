@@ -39,6 +39,10 @@ with sync_playwright() as pw:
     click("Удалить вопрос")
     page.get_by_role("dialog").get_by_role("button", name="Удалить вопрос").click()
     click("+ Добавить раунд")
+    click("Оформление и финал")
+    click("Добавить фразу")
+    page.get_by_label("Фраза 3", exact=True).fill("проверить идею")
+    click("Раунд 02")
     page.get_by_label("Бонусный раунд").check()
     for _ in range(5):
         click("+ Добавить раунд")
@@ -52,6 +56,7 @@ with sync_playwright() as pw:
     url = base + "/e/" + run
     api = base + "/api/events/" + run
     data = httpx.get(api).raise_for_status().json()
+    assert data["seeds"][2] == "проверить идею"
     assert data["stories"][1][5] == "Пример для последнего ответа"
     page.goto(url)
     page.wait_for_selector(".row")
