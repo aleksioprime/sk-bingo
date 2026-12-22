@@ -48,7 +48,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     assert remove.count() == 0
     assert api.get(target).status_code == 404
     assert api.get("/api/events/" + second["code"]).is_success
-    assert "event=" + template in page.url
+    assert page.url == base + "/settings/" + template + "#history"
     page.reload()
     history.get_by_text("Завершить сессию", exact=True).wait_for()
     assert history.locator(".history-list button").count() == 1

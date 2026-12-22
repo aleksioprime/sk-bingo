@@ -23,6 +23,7 @@ with sync_playwright() as pw:
         click("Экспорт JSON")
     data = json.loads(exported.value.path().read_bytes())
     assert len(data["rounds"]) == 5
+    page.get_by_role("link", name="Управление").click()
     page.locator("summary").first.click()
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     source = page.get_by_label("Или вставьте JSON")

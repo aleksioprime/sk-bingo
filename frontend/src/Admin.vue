@@ -1,348 +1,220 @@
 <script setup lang="ts">
-import { ask } from "./dialog";
-import ChoiceSelect from "./ChoiceSelect.vue";
-import { ref, nextTick, computed } from "vue";
-import RunHistory from "./RunHistory.vue";
-import CopyTemplate from "./CopyTemplate.vue";
-import Launch from "./Launch.vue";
+import { computed, ref } from "vue";
+import { request, type User, type TemplateInfo, type Content } from "./common";
 import Editor from "./Editor.vue";
-const editing = ref<Pick<EventInfo, "code">>(),
-  notice = ref("");
-async function saved(nextCode: string) {
-  code.value = nextCode;
-  closeEditor();
-  await update();
-  notice.value = "Изменения сохранены · " + nextCode;
-  window.scrollTo(0, 0);
-}
-import { request, type Content, type User, type BingoRun } from "./common";
-import { download } from "./download";
 import Exchange from "./Exchange.vue";
-const imported = ref<Content>();
-function closeEditor() {
-  editing.value = undefined;
-  imported.value = undefined;
-}
-function openImported(data: Content, replace: boolean) {
-  imported.value = data;
-  editing.value = replace
-    ? list.value.find((e) => e.code === code.value)
-    : { code: "" };
-  notice.value = "";
-  error.value = "";
-  windowTop();
-}
-async function exportJson(target: string) {
-  busy.value = true;
-  error.value = "";
-  try {
-    const data = await request<object>(
-      "/api/admin/" + target + "/export",
-      undefined,
-    );
-    download("bingo-" + target + ".json", data);
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    busy.value = false;
-  }
-}
-
-type EventInfo = {
-  owner: string;
-  runs: BingoRun[];
-  title: string;
-  current: boolean;
-  pinned: boolean;
-  listed: boolean;
-  code: string;
-  state: string;
-  published: boolean;
-};
-const session = new URLSearchParams(location.search).get("session") || "";
-let initial = true;
+import ChoiceSelect from "./ChoiceSelect.vue";
 const props = defineProps<{ user: User }>();
 const manager = !props.user.moderator_for;
-const error = ref(""),
-  code = ref(new URLSearchParams(location.search).get("event") || "");
-const list = ref<EventInfo[]>([]),
-  busy = ref(false);
-const templates = computed(() =>
-  list.value.map((e) => ({
-    value: e.code,
-    text:
-      (e.current ? "Текущее · " : e.state === "archived" ? "Архив · " : "") +
-      e.title +
-      " · " +
-      e.code +
-      " · Сессий " +
-      e.runs.length,
-  })),
-);
-const states = [
-  { value: "open", text: "Доступен для запуска" },
+const editing = ref(false),
+  imported = ref<Content>();
+const busy = ref(false),
+  error = ref("");
+const list = ref<TemplateInfo<number>[]>([]);
+const search = ref(""),
+  filter = ref("all");
+const filters = [
+  { value: "all", text: "Все статусы" },
+  { value: "open", text: "Доступны для запуска" },
   { value: "closed", text: "Запуск отключён" },
+  { value: "hidden", text: "Скрыты из каталога" },
   { value: "archived", text: "В архиве" },
-] as const;
-async function update(path?: string, body?: object) {
+];
+const visible = computed(() => {
+  const text = search.value.trim().toLowerCase();
+  return list.value.filter(
+    (e) =>
+      (filter.value === "all" ||
+        (filter.value === "hidden"
+          ? !e.listed && e.state !== "archived"
+          : e.state === filter.value)) &&
+      [e.title, e.code, props.user.is_admin ? e.owner : ""].some((x) =>
+        x.toLowerCase().includes(text),
+      ),
+  );
+});
+async function update() {
   if (busy.value) return;
-  notice.value = "";
   busy.value = true;
   error.value = "";
   try {
-    if (path) await request("/api/admin" + path, body);
-    const data = await request<{ events: EventInfo[] }>(
-      "/api/admin",
-      undefined,
-    );
-
-    list.value = data.events;
-    if (initial && session)
-      code.value =
-        list.value.find((e) => e.runs.some((r) => r.code === session))?.code ||
-        "";
-    if (!list.value.some((e) => e.code === code.value))
-      code.value = list.value[0]?.code || "";
-    if (initial && (session || location.hash === "#history")) {
-      await nextTick();
-      document.getElementById("history")?.scrollIntoView();
-    }
-    initial = false;
+    list.value = (
+      await request<{ events: TemplateInfo<number>[] }>(
+        "/api/admin?overview=true",
+      )
+    ).events;
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     busy.value = false;
   }
 }
-async function save(row: EventInfo, makeCurrent?: boolean) {
-  await update("/" + row.code, {
-    state: row.state,
-    published: row.published,
-    listed: row.listed,
-    make_current: makeCurrent,
-  });
-  if (!error.value)
-    notice.value = makeCurrent
-      ? "Текущее бинго · " + row.title
-      : "Настройки сохранены";
-}
-async function transfer(e: EventInfo) {
-  if (busy.value) return;
-  busy.value = true;
-  error.value = "";
-  let next;
-  try {
-    const users = await request<User[]>("/api/users");
-    const owners = users
-      .filter((u) => u.is_active && !u.moderator_for && u.login !== e.owner)
-      .map((u) => ({
-        value: u.login,
-        text: u.display_name ? u.display_name + " · " + u.login : u.login,
-      }));
-    if (!owners.length) {
-      error.value = "Нет других активных организаторов для передачи шаблона.";
-      return;
-    }
-    next = await ask({
-      title: "Передать шаблон?",
-      details:
-        "Выбранный организатор станет владельцем шаблона «" +
-        e.title +
-        "» и сможет изменять его и запускать сессии.",
-      action: "Передать шаблон",
-      owners,
-    });
-  } catch (err) {
-    error.value = (err as Error).message;
-  } finally {
-    busy.value = false;
-  }
-  if (!next) return;
-  await update("/" + e.code + "/owner", {
-    owner: next,
-    expected_owner: e.owner,
-  });
-  if (!error.value) notice.value = "Новый владелец · " + next;
-}
-function deleted(template: EventInfo, runCode: string) {
-  template.runs = template.runs.filter((run) => run.code !== runCode);
-  if (session === runCode) {
-    history.replaceState(
-      null,
-      "",
-      "/admin?event=" + template.code + "#history",
-    );
-  }
-}
-function windowTop() {
+function start(data?: Content) {
+  imported.value = data;
+  editing.value = true;
   window.scrollTo(0, 0);
+}
+function saved(code: string) {
+  location.assign("/settings/" + code + "?created=1");
 }
 update();
 </script>
 <template>
-  <div class="line intro admin-title">
+  <div class="line intro">
     <h2>Управление бинго</h2>
     <div v-if="!editing" class="actions-row">
-      <button
-        class="primary"
-        v-if="manager"
-        :disabled="busy"
-        @click="
-          editing = { code: '' };
-          notice = '';
-          error = '';
-          windowTop();
-        "
-      >
+      <button v-if="manager" class="primary" @click="start()">
         Новое бинго с нуля
       </button>
-      <button @click="update()" :disabled="busy">Обновить</button>
+      <button @click="update" :disabled="busy">Обновить</button>
     </div>
   </div>
   <Editor
     v-if="editing && manager"
-    :code="editing.code"
-    @close="closeEditor"
+    code=""
     :imported="imported"
+    @close="editing = false"
     @saved="saved"
   />
   <template v-else>
-    <p v-if="notice" role="status" class="status">{{ notice }}</p>
-    <fieldset :disabled="busy">
-      <Exchange
-        v-if="manager"
-        :code="code"
-        :can-replace="!!code"
-        @import="openImported"
-      />
-      <div v-if="list.length" class="template-select">
-        <b>Шаблон бинго</b>
+    <Exchange v-if="manager" @import="start" />
+    <p v-if="error" role="alert" class="warn">{{ error }}</p>
+    <p v-else-if="busy" role="status">Загружаем бинго…</p>
+    <p v-else-if="!list.length" class="box">
+      {{
+        manager
+          ? "Пока нет бинго. Создайте первое с нуля или загрузите JSON."
+          : "Пока нет бинго для модерации."
+      }}
+    </p>
+    <section v-if="list.length" aria-label="Шаблоны бинго">
+      <div class="filters">
+        <input
+          type="search"
+          v-model="search"
+          aria-label="Поиск бинго"
+          placeholder="Название или идентификатор"
+        />
         <ChoiceSelect
-          v-model="code"
-          label="Шаблон бинго"
-          :options="templates"
-          @change="update()"
+          v-model="filter"
+          label="Фильтр по статусу"
+          :options="filters"
         />
       </div>
-      <div
-        v-for="e in list.filter((x) => x.code === code)"
-        :key="e.code"
-        class="box"
-      >
-        <div class="line template-title">
-          <h3>{{ e.title }}</h3>
-          <Launch
-            v-if="manager && e.state === 'open'"
-            :code="e.code"
-            :active="e.runs.filter((r) => r.state === 'open').length"
-          />
-        </div>
-        <p class="actions-row" v-if="user.is_admin">
-          <span>Организатор · {{ e.owner }}</span>
-          <button v-if="!e.runs.length" class="small" @click="transfer(e)">
-            Передать шаблон
-          </button>
-        </p>
-        <p v-if="e.current">
-          <b>Текущее бинго</b> ·
-          {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}
-        </p>
-        <div class="actions-row bottom" v-if="manager">
-          <button
-            class="primary"
-            @click="
-              notice = '';
-              error = '';
-              editing = e;
-              windowTop();
-            "
-          >
-            Редактировать вопросы и карточки
-          </button>
-          <CopyTemplate :code="e.code" :title="e.title" />
-          <button @click="exportJson(e.code)">Экспорт JSON</button>
-        </div>
-        <div class="actions-row settings" v-if="manager">
-          <ChoiceSelect
-            class="state"
-            v-model="e.state"
-            label="Статус шаблона"
-            :options="states"
-          />
-          <label
-            ><input type="checkbox" v-model="e.published" /> Открывать итоги в
-            новых сессиях</label
-          >
-          <label v-if="e.state !== 'archived'"
-            ><input type="checkbox" v-model="e.listed" /> Показывать на
-            главной</label
-          >
-        </div>
-        <div v-if="manager" class="actions-row bottom">
-          <button class="primary" @click="save(e)">Сохранить</button>
-          <button
-            v-if="e.state === 'open' && e.listed"
-            @click="save(e, !e.pinned)"
-          >
-            {{
-              e.pinned
-                ? "Снять закрепление"
-                : e.current
-                  ? "Закрепить первым"
-                  : "Сделать текущим"
-            }}
-          </button>
-        </div>
-      </div>
-      <RunHistory
-        v-for="e in list.filter((x) => x.code === code)"
-        :key="e.code"
-        :runs="e.runs"
-        :manager="manager"
-        :selected="session"
-        @refresh="update()"
-        @deleted="deleted(e, $event)"
-      /></fieldset
-  ></template>
-  <p role="alert" class="warn">{{ error }}</p>
+      <p v-if="!visible.length">
+        Ничего не найдено. Измените запрос или выберите другой статус.
+      </p>
+      <ul>
+        <li v-for="e in visible" :key="e.code" class="line">
+          <div class="title">
+            <div class="tags">
+              <span v-if="e.current">Текущее бинго</span>
+              <span v-else :class="{ inactive: e.state !== 'open' }">{{
+                e.state === "open"
+                  ? "Доступно для запуска"
+                  : e.state === "archived"
+                    ? "В архиве"
+                    : "Запуск отключён"
+              }}</span>
+              <span v-if="!e.listed && e.state !== 'archived'" class="inactive"
+                >Скрыто из каталога</span
+              >
+            </div>
+            <h3>{{ e.title }}</h3>
+            <small
+              >#{{ e.code
+              }}<template v-if="user.is_admin">
+                · {{ e.owner }}</template
+              ></small
+            >
+          </div>
+          <div class="actions-row">
+            <a :href="'/settings/' + e.code + '#history'"
+              >{{ manager ? "История сессий" : "Модерация" }} ({{ e.runs }})</a
+            >
+            <a
+              v-if="manager"
+              class="settings-link"
+              :href="'/settings/' + e.code"
+              >Настройки</a
+            >
+          </div>
+        </li>
+      </ul>
+    </section>
+  </template>
 </template>
 <style scoped>
-.admin-title {
-  margin-bottom: 0;
-}
-.admin-title + fieldset > .exchange {
-  margin-top: 16px;
-}
-
-.template-select {
-  display: flex;
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 30%);
+  gap: 12px;
   align-items: center;
-  flex-wrap: wrap;
-  margin: 28px 0 18px;
-  gap: 10px 18px;
+  margin: 24px 0 16px;
 }
-.template-select :deep(.choice) {
-  flex: 1 1 425px;
-}
-.template-title h3 {
+.filters input {
   margin: 0;
 }
-.template-title {
-  margin-bottom: 16px;
+ul {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 28px;
 }
-.settings {
-  border-top: 1px solid #dcd0f2;
-  margin-top: 24px;
-  padding-top: 22px;
-  column-gap: 24px;
+li {
+  border: 1px solid #e6ddf4;
+  border-radius: 20px;
+  margin-top: 12px;
+  padding: clamp(16px, 2vw, 24px);
 }
-.settings :deep(.state) {
-  width: auto;
-  min-width: min(255px, 100%);
+.title {
+  flex: 1 1 310px;
 }
-@media (max-width: 740px) {
-  .settings :deep(.state) {
+h3 {
+  margin: 10px 0 4px;
+  font-size: clamp(22px, 2.1vw, 28px);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tags span {
+  background: #dbf6f1;
+  color: #00665e;
+  font-weight: bold;
+  font-size: 14px;
+  padding: 5px 10px;
+  border-radius: 12px;
+}
+.tags .inactive {
+  background: #efedf5;
+  color: #544866;
+}
+a {
+  font-weight: bold;
+  text-underline-offset: 4px;
+  padding-block: 10px;
+}
+.settings-link {
+  background: #f3edff;
+  text-decoration: none;
+  padding: 12px 16px;
+  border-radius: 14px;
+}
+.settings-link:hover {
+  background: #e6ddf4;
+}
+@media (max-width: 660px) {
+  .filters {
+    grid-template-columns: 1fr;
+  }
+  li .actions-row {
     width: 100%;
+    justify-content: space-between;
+    font-size: 15px;
+  }
+  .settings-link {
+    padding: 10px;
   }
 }
 </style>

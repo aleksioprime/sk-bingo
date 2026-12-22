@@ -268,6 +268,19 @@ def test_accounts(login):
             ]
         assert c.post("/api/admin/" + first + "/runs", headers=other, json={}).status_code == 403
         run = launch(c, author, first)["code"]
+        for params in [{"event": first}, {"session": run}, {"event": first, "session": run}]:
+            assert c.get("/api/admin", params=params, headers=other).json()["events"] == []
+            scoped = c.get("/api/admin", params=params, headers=admin).json()["events"]
+            assert len(scoped) == 1 and scoped[0]["code"] == first
+            assert scoped[0]["runs"][0]["code"] == run
+        assert (
+            c.get("/api/admin", params={"session": run, "event": second}, headers=admin).json()[
+                "events"
+            ]
+            == []
+        )
+        brief = c.get("/api/admin?overview=true", headers=author).json()["events"]
+        assert len(brief) == 1 and brief[0]["runs"] == 1
         public = "/api/events/" + run
         for headers in [admin, author]:
             assert c.get(public, headers=headers).raise_for_status().json()["can_manage"] is True

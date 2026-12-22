@@ -22,6 +22,17 @@ export interface Round {
 export function options(r: Round, i: number) {
   return r.custom[i] ?? r.opts;
 }
+export interface TemplateInfo<Runs> {
+  owner: string;
+  runs: Runs;
+  title: string;
+  current: boolean;
+  pinned: boolean;
+  listed: boolean;
+  code: string;
+  state: string;
+  published: boolean;
+}
 export interface BingoRun {
   code: string;
   join_code: string;

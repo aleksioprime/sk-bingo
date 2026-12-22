@@ -104,8 +104,8 @@ function count(n: number, one: string, few: string, many: string) {
                 e.active_count > 1 ? "Последняя сессия" : "Продолжить сессию"
               }}</a
             >
-            <a :href="'/admin?event=' + e.code + '#history'">История сессий</a>
-            <a :href="'/admin?event=' + e.code">Настройки</a>
+            <a :href="'/settings/' + e.code + '#history'">История сессий</a>
+            <a :href="'/settings/' + e.code">Настройки</a>
             <CopyTemplate :code="e.code" :title="e.title" />
           </div>
         </div>

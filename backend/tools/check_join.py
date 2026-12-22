@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     host.get_by_label("Логин").fill("admin")
     host.get_by_label("Пароль").fill(os.environ["ADMIN_KEY"])
     host.get_by_role("button", name="Войти").click()
-    host.locator('li:has(a[href="/admin?event=demo"]) .start').click()
+    host.locator('li:has(a[href="/settings/demo"]) .start').click()
     host.locator("dialog[open], .qr").first.wait_for()
     if host.get_by_role("dialog").is_visible():
         host.get_by_role("dialog").get_by_role("button", name="Запустить сессию").click()

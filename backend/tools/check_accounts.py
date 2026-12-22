@@ -59,6 +59,12 @@ with sync_playwright() as pw:
     org.get_by_role("heading", name="Другое мероприятие").wait_for()
     org.get_by_text("Сессий пока нет.", exact=False).wait_for()
     assert org.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    org.goto(base + "/settings/demo")
+    org.get_by_role("heading", name="Бинго недоступно").wait_for()
+    assert org.locator("#history, .start").count() == 0
+    org.goto(base + "/admin?session=s-unknown")
+    org.get_by_role("heading", name="Сессия недоступна").wait_for()
+    assert org.locator("#history, .start").count() == 0
     admin.locator(".box").filter(has_text=name).get_by_text("Изменить").click()
     admin.get_by_label("Вход разрешён").uncheck()
     admin.get_by_text("Сохранить", exact=True).click()

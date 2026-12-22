@@ -17,6 +17,7 @@ import Play from "./Play.vue";
 import Results from "./Results.vue";
 import Screen from "./Screen.vue";
 import Admin from "./Admin.vue";
+import Settings from "./Settings.vue";
 import Catalog from "./Catalog.vue";
 import Account from "./Account.vue";
 import Users from "./Users.vue";
@@ -27,14 +28,25 @@ if (joinPage) document.title = "Вход по коду · СК Бинго";
 if (loginPage) document.title = "Вход организатора · СК Бинго";
 const users = location.pathname === "/users";
 const profile = location.pathname === "/profile";
-const admin = /^\/admin\/?$/.test(location.pathname);
+const management = /^\/admin\/?$/.test(location.pathname);
+const query = new URLSearchParams(location.search);
+const settingsPath = /^\/settings\/([a-z0-9][a-z0-9-]{2,39})\/?$/.exec(
+  location.pathname,
+);
+const settings =
+  !!settingsPath ||
+  (management && (query.has("event") || query.has("session")));
+const admin = management && !settings;
+if (admin) document.title = "Управление бинго · СК Бинго";
+if (settings) document.title = "Настройки бинго · СК Бинго";
 const catalog =
   location.pathname === "/" || location.pathname === "/index.html";
 const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
   location.pathname,
 );
-const screen = /\/screen\/?$/.test(location.pathname);
-const restricted = loginPage || catalog || admin || users || profile || screen;
+const screen = event && /\/screen\/?$/.test(location.pathname);
+const restricted =
+  loginPage || catalog || admin || settings || users || profile || screen;
 const header = ref<HTMLElement>();
 const measureHeader = new ResizeObserver(([entry]) => {
   document.documentElement.style.setProperty(
@@ -94,7 +106,7 @@ if (event) window.addEventListener("online", loadEvent);
 function signed(account: User) {
   user.value = account;
   error.value = "";
-  if (account.moderator_for && !admin && !profile) {
+  if (account.moderator_for && !admin && !settings && !profile) {
     location.replace("/admin");
     return;
   }
@@ -219,6 +231,12 @@ if (restricted) {
     <Users v-else-if="users && user?.is_admin" :me="user" />
     <p v-else-if="users">Нужен доступ администратора</p>
     <Catalog v-else-if="catalog && !user?.moderator_for" />
+    <Settings
+      v-else-if="settings && user"
+      :user="user"
+      :template-code="settingsPath?.[1] ?? query.get('event')"
+      :session-code="query.get('session')"
+    />
     <Admin v-else-if="admin && user" :user="user" />
     <p v-else-if="!event">
       Страница не найдена. <a href="/">Открыть список бинго</a>

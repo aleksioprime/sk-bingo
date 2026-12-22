@@ -1,7 +1,7 @@
 """Exercise the editor using an isolated local event."""
 
 import os
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -28,9 +28,9 @@ with sync_playwright() as pw:
     with page.expect_response("**/api/admin/demo/copy") as response:
         dialog.get_by_role("button", name="Создать копию").click()
     assert response.value.ok
-    page.wait_for_url(base + "/admin?event=b-*")
-    code = parse_qs(urlsplit(page.url).query)["event"][0]
-    page.get_by_role("combobox", name="Шаблон бинго").filter(has_text=title).wait_for()
+    page.wait_for_url(base + "/settings/b-*")
+    code = urlsplit(page.url).path.split("/")[-1]
+    page.get_by_role("heading", name=title).wait_for()
     status = page.get_by_role("combobox", name="Статус шаблона")
     status.click()
     page.keyboard.press("End")

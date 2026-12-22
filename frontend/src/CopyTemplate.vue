@@ -27,7 +27,7 @@ async function duplicate() {
       "/api/admin/" + props.code + "/copy",
       { heading },
     );
-    location.assign("/admin?event=" + created.code);
+    location.assign("/settings/" + created.code);
   } catch (e) {
     error.value = (e as Error).message;
     busy.value = false;

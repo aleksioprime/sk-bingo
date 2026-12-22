@@ -5,10 +5,9 @@ import { download } from "./download";
 import example from "./event-template.json";
 
 const props = defineProps<{
-  code: string;
-  canReplace: boolean;
+  code?: string;
 }>();
-const emit = defineEmits<{ import: [data: Content, replace: boolean] }>();
+const emit = defineEmits<{ import: [data: Content] }>();
 const source = ref(""),
   error = ref(""),
   message = ref(""),
@@ -58,7 +57,7 @@ async function fileChosen(e: Event) {
     busy.value = false;
   }
 }
-async function preview(replace: boolean) {
+async function preview() {
   if (!source.value.trim() || busy.value) return;
   busy.value = true;
   error.value = "";
@@ -67,14 +66,14 @@ async function preview(replace: boolean) {
       "/api/admin/json/preview",
       source.value,
     );
-    const current = replace
+    const current = props.code
       ? await request<Content>("/api/admin/" + props.code + "/content")
       : { revision: 1, state: "open" };
-    emit(
-      "import",
-      { ...clean, revision: current.revision, state: current.state },
-      replace,
-    );
+    emit("import", {
+      ...clean,
+      revision: current.revision,
+      state: current.state,
+    });
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -84,7 +83,13 @@ async function preview(replace: boolean) {
 </script>
 <template>
   <details class="box exchange">
-    <summary>Импорт JSON и шаблон для ChatGPT</summary>
+    <summary>
+      {{
+        code
+          ? "Заменить содержимое из JSON"
+          : "Импорт JSON и шаблон для ChatGPT"
+      }}
+    </summary>
     <p>
       Подготовьте описание в ChatGPT и вставьте полученный JSON или выберите
       файл. Сначала откроется редактор с примером карточки. Изменения попадут в
@@ -125,22 +130,15 @@ async function preview(replace: boolean) {
       </label>
       <p v-if="error" role="alert" class="warn">{{ error }}</p>
       <div class="chips">
-        <button
-          class="primary"
-          :disabled="!source.trim()"
-          @click="preview(false)"
-        >
-          Проверить и открыть как новое
-        </button>
-        <button
-          v-if="canReplace"
-          :disabled="!source.trim()"
-          @click="preview(true)"
-        >
-          Открыть для замены «{{ code }}»
+        <button class="primary" :disabled="!source.trim()" @click="preview">
+          {{
+            code
+              ? "Открыть для замены «" + code + "»"
+              : "Проверить и открыть как новое"
+          }}
         </button>
       </div>
-      <p class="muted">
+      <p class="muted" v-if="code">
         Замена шаблона не меняет ранее запущенные сессии. Перед сохранением
         проверьте готовые фразы для облака, они показываются без модерации.
       </p>

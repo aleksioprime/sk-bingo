@@ -484,7 +484,9 @@ async def delete_run(code: str, data: DeleteRun):
 
 
 @api.get("/admin")
-async def events(user: User):
+async def events(
+    user: User, event: str | None = None, session: str | None = None, overview: bool = False
+):
     async with engine.connect() as conn:
         rows = await conn.execute(
             text(
@@ -493,16 +495,29 @@ async def events(user: User):
                 code IN (SELECT code FROM active) AS current,
                 coalesce(code=(SELECT selected FROM users WHERE id=:uid),false) AS pinned,
                 (SELECT login FROM users WHERE id=owner_id) AS owner,
-                coalesce((SELECT jsonb_agg(jsonb_build_object(
+                CASE WHEN :overview THEN (
+                    SELECT to_jsonb(count(*)) FROM events r WHERE r.template_code=templates.code
+                ) ELSE coalesce((SELECT jsonb_agg(jsonb_build_object(
                     'code',r.code,'join_code',r.join_code,'state',r.state,'n',r.n,
                     'published',r.published,'started',r.created_at,'ended',r.ended_at,
                     'revision',r.revision,'title',r.content->'labels'->>'heading')
-                    ORDER BY r.created_at DESC) FROM events r WHERE r.template_code=templates.code),'[]') AS runs
-                FROM templates WHERE :all OR owner_id=:scope
+                    ORDER BY r.created_at DESC) FROM events r WHERE r.template_code=templates.code),'[]') END AS runs
+                FROM templates WHERE (:all OR owner_id=:scope)
+                AND (cast(:event AS text) IS NULL OR code=:event)
+                AND (cast(:session AS text) IS NULL OR code=(
+                    SELECT template_code FROM events WHERE code=:session
+                ))
                 ORDER BY current DESC, (state='archived'), created_at DESC,code"""
             ),
             Labels().model_dump()
-            | {"uid": user.id, "all": user.is_admin, "scope": user.moderator_for or user.id},
+            | {
+                "uid": user.id,
+                "all": user.is_admin,
+                "scope": user.moderator_for or user.id,
+                "session": session,
+                "event": event,
+                "overview": overview,
+            },
         )
         return {"events": rows.mappings().all()}
 
