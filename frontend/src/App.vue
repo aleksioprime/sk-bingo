@@ -190,14 +190,31 @@ if (restricted) {
       <a v-if="joinPage" href="/login">Организаторам</a>
       <nav v-if="user && !screen" class="account" @click="navigate">
         <div class="links">
-          <a v-if="!catalog && !user.moderator_for" href="/">Мои бинго</a>
-          <a v-if="!admin" href="/admin">Управление</a>
-          <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
+          <a
+            v-if="!user.moderator_for"
+            href="/"
+            :aria-current="catalog ? 'page' : undefined"
+            >Мои бинго</a
+          >
+          <a
+            href="/admin"
+            :aria-current="settings ? 'location' : admin ? 'page' : undefined"
+            >Управление</a
+          >
+          <a
+            v-if="user.is_admin"
+            href="/users"
+            :aria-current="users ? 'page' : undefined"
+            >Пользователи</a
+          >
         </div>
         <div class="identity">
-          <a href="/profile" title="Мой профиль">{{
-            user.display_name || user.login
-          }}</a>
+          <a
+            href="/profile"
+            title="Мой профиль"
+            :aria-current="profile ? 'page' : undefined"
+            >{{ user.display_name || user.login }}</a
+          >
           <button class="small" @click="logout">Выйти</button>
         </div>
       </nav>
@@ -397,8 +414,15 @@ if (restricted) {
 .account a {
   text-decoration: none;
 }
-.account a:hover {
+.account a:hover,
+.account a[aria-current] {
   text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.account a[aria-current] {
+  color: #38146d;
+  text-decoration-color: var(--p);
+  text-decoration-thickness: 3px;
 }
 @media screen {
   .player-base {

@@ -23,9 +23,21 @@ with sync_playwright() as pw:
         p.get_by_role("button", name="Войти").click()
         p.get_by_role("heading", name="Мои бинго").wait_for()
 
+    def check_menu(p, active, is_admin=False):
+        menu = p.locator("nav.account")
+        expected = ["Мои бинго", "Управление"]
+        if is_admin:
+            expected.append("Пользователи")
+        assert menu.locator(".links a").all_text_contents() == expected
+        assert menu.locator("a[aria-current]").get_attribute("href") == active
+        assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
     admin = tab()
     login(admin, "admin", os.environ["ADMIN_KEY"])
+    check_menu(admin, "/", is_admin=True)
     admin.get_by_role("link", name="Пользователи").click()
+    admin.get_by_role("heading", name="Пользователи").wait_for()
+    check_menu(admin, "/users", is_admin=True)
     admin.get_by_text("Добавить пользователя").click()
     admin.get_by_label("Логин").fill(name)
     admin.get_by_label("Пароль").fill(secret)
@@ -34,8 +46,10 @@ with sync_playwright() as pw:
     org = tab()
     login(org, name, secret)
     org.get_by_text("Пока нет бинго").wait_for()
+    check_menu(org, "/")
     org.get_by_title("Мой профиль").click()
     org.get_by_role("heading", name="Мой профиль").wait_for()
+    check_menu(org, "/profile")
     save = org.get_by_role("button", name="Сохранить", exact=True)
     identity = org.get_by_label("Имя и фамилия")
     assert save.is_disabled() and not org.get_by_label("Логин", exact=True).is_editable()
@@ -73,9 +87,11 @@ with sync_playwright() as pw:
     assert org.get_by_text("Пользователи").count() == 0
     org.get_by_role("link", name="Новое бинго").click()
     org.get_by_role("heading", name="Новое бинго").wait_for()
+    check_menu(org, "/admin")
     org.get_by_label("Идентификатор бинго").fill(name)
     org.get_by_text("Сохранить бинго").click()
     org.get_by_text("Изменения сохранены · " + name).wait_for()
+    check_menu(org, "/admin")
     org.get_by_role("link", name="Мои бинго").click()
     org.locator(".current .start").click()
     org.wait_for_selector(".qr")
