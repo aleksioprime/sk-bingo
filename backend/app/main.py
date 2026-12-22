@@ -28,24 +28,20 @@ from app.auth import (
     router,
     template_owner,
 )
-from app.content import Content, Input, Labels
+from app.content import Content, Input, Labels, Option
 from app.exchange import decode_event, export_event
 from app.live import invalidate, stream
 
 
-async def create(code, template, listed, owner_id):
+async def create(code, template: Content, listed, owner_id):
     async with engine.begin() as conn:
-        if template is None:
-            template = await conn.scalar(text("SELECT content FROM templates WHERE code='demo'"))
-            if not template:
-                raise HTTPException(409, "Сначала загрузите шаблон репетиции")
         created = await conn.scalar(
             text("""INSERT INTO templates(code,content,listed,owner_id)
             VALUES (:code,cast(:content as jsonb),:listed,:owner_id)
             ON CONFLICT DO NOTHING RETURNING code"""),
             {
                 "code": code,
-                "content": Content.model_validate(template).model_dump_json(),
+                "content": template.model_dump_json(),
                 "listed": listed,
                 "owner_id": owner_id,
             },
@@ -92,12 +88,19 @@ class Edit(Input):
     revision: int = Field(ge=1)
 
 
-class NewEvent(Input):
+class TemplateSettings(Input):
     listed: bool = True
-    content: Content | None = None
     code: str = Field(
         default_factory=lambda: "b-" + secrets.token_hex(8), pattern=r"^[a-z0-9][a-z0-9-]{2,39}$"
     )
+
+
+class NewEvent(TemplateSettings):
+    content: Content
+
+
+class CopyTemplate(TemplateSettings):
+    heading: Option | None = None
 
 
 class Join(Input):
@@ -168,12 +171,12 @@ def require(row):
     return row
 
 
-# The organizer's selection wins. Otherwise prefer the newest open event over demo.
+# The organizer's selection wins. Otherwise prefer the newest open template.
 CURRENT = """
 WITH active AS (
     SELECT code FROM templates JOIN users ON users.id=:uid
     WHERE listed AND state='open' AND (users.is_admin OR templates.owner_id=:uid)
-    ORDER BY (code=selected) DESC NULLS LAST, (code='demo'), created_at DESC, code
+    ORDER BY (code=selected) DESC NULLS LAST, created_at DESC, code
     LIMIT 1
 )
 """
@@ -198,7 +201,7 @@ async def directory(user: Organizer):
                ORDER BY r.created_at DESC LIMIT 1) AS active_code,
               code IN (SELECT code FROM active) AS current
             FROM templates WHERE listed AND state IN ('open','closed') AND (:all OR owner_id=:uid)
-            ORDER BY current DESC, (state='open') DESC, (code='demo'), created_at DESC, code
+            ORDER BY current DESC, (state='open') DESC, created_at DESC, code
         """
             ),
             Labels().model_dump() | {"uid": user.id, "all": user.is_admin},
@@ -507,6 +510,22 @@ async def events(user: User):
 @api.post("/admin")
 async def add(data: NewEvent, user: Organizer):
     return await create(data.code, data.content, data.listed, user.id)
+
+
+@api.post("/admin/{code}/copy")
+async def copy_template(code: str, data: CopyTemplate, user: Organizer):
+    async with engine.connect() as conn:
+        source = await conn.scalar(
+            text("""SELECT content FROM templates
+                    WHERE code=:code AND (owner_id=:uid OR :admin)"""),
+            {"code": code, "uid": user.id, "admin": user.is_admin},
+        )
+    if source is None:
+        raise HTTPException(403, "Нет доступа к этому шаблону")
+    content = Content.model_validate(source)
+    if data.heading is not None:
+        content.labels.heading = data.heading
+    return await create(data.code, content, data.listed, user.id)
 
 
 class Transfer(Input):

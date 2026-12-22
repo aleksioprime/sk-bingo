@@ -108,20 +108,27 @@ onUnmounted(() => {
           Выберите любой вопрос. Участники отвечают на своих телефонах.
         </p>
       </div>
-      <div class="join-panel" v-if="state === 'open'">
-        <div>
-          <a href="/join" target="_blank" rel="noopener">{{ host }}/join</a>
-          <strong class="join-code" aria-label="Код бинго">{{
-            data.join_code
-          }}</strong>
-          <a :href="url" target="_blank" rel="noopener">Поле участника ↗</a>
-        </div>
-        <button class="zoom" @click="go(-2)" aria-label="Увеличить QR-код">
-          <img v-if="qr" class="qr" :src="qr" alt="" />Увеличить
-        </button>
-      </div>
-      <b v-else>Приём ответов закрыт</b>
+      <progress
+        :max="total"
+        :value="shown.size"
+        aria-label="Показано вопросов"
+      />
     </div>
+    <aside class="join-panel" v-if="state === 'open'">
+      <span>Вход для участников</span>
+      <button class="zoom" @click="go(-2)" aria-label="Увеличить QR-код">
+        <img v-if="qr" class="qr" :src="qr" alt="" />
+        <span>Увеличить QR-код</span>
+      </button>
+      <a href="/join" target="_blank" rel="noopener">{{ host }}/join</a>
+      <strong class="join-code" aria-label="Код бинго">{{
+        data.join_code
+      }}</strong>
+      <a class="open-player" :href="url" target="_blank" rel="noopener"
+        >Поле участника ↗</a
+      >
+    </aside>
+    <b v-else class="closed">Приём ответов закрыт</b>
     <BingoBoard :data="data" :marked="(index) => shown.has(index)" @pick="go" />
   </section>
   <div v-else-if="i === -2" class="wrap">
@@ -133,7 +140,9 @@ onUnmounted(() => {
           Отсканируйте QR-код или откройте <a href="/join">{{ host }}/join</a> и
           введите код бинго.
         </p>
-        <a :href="url">{{ url }}</a>
+        <a :href="url" target="_blank" rel="noopener"
+          >Открыть поле участника ↗</a
+        >
       </template>
       <h3 v-else>Приём ответов закрыт</h3>
     </div>
@@ -145,7 +154,7 @@ onUnmounted(() => {
       }}</strong>
     </aside>
   </div>
-  <div v-else-if="i < total" class="box" :style="colors(j)">
+  <div v-else-if="i < total" class="box slide" :style="colors(j)">
     <div class="over">
       {{ r.bonus ? "Бонус · без статистики" : "Раунд " + num(j) }}　/　{{
         r.title
@@ -154,9 +163,10 @@ onUnmounted(() => {
     <h2 class="big" ref="slide" tabindex="-1">
       {{ num(i) }}　{{ r.q[all[i].k] }}
     </h2>
-    <div class="chips">
+    <div class="answers">
       <b v-for="(o, k) in options(r, all[i].k)" :key="k"
-        >{{ k + 1 }} · {{ o }}</b
+        ><span>{{ k + 1 }}</span
+        >{{ o }}</b
       >
     </div>
   </div>
@@ -227,94 +237,234 @@ onUnmounted(() => {
 
 <style scoped>
 .management {
-  margin-top: 16px;
+  margin: 14px 0;
+  gap: 8px;
+  font-size: 15px;
 }
-@media (max-width: 520px) {
-  .host-nav {
-    justify-content: center;
-  }
-  .host-nav .actions-row {
-    justify-content: center;
-  }
+.management a {
+  color: var(--p);
+  text-underline-offset: 3px;
 }
-
-.board-heading,
-.join-panel {
+.management button {
+  background: #fff0f3;
+  color: #9e1b45;
+}
+.host-nav {
+  padding-inline: max(3%, (100% - 1480px)/2);
+}
+.presenter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(244px, 21vw, 322px);
+  align-items: center;
+  gap: clamp(10px, 1.8vh, 22px) 2.4vw;
+  margin-top: clamp(12px, 2.4vh, 30px);
+  overflow-wrap: anywhere;
+}
+.board-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-}
-.board-heading {
-  margin: 18px 0;
-  overflow-wrap: anywhere;
+  gap: 12px;
 }
 .board-heading h2 {
+  margin: 6px 0;
   color: var(--p);
-  margin: 8px 0;
+  font-size: clamp(30px, min(3.7vw, 5.6vh), 58px);
 }
 .board-heading p {
   margin: 0;
-  font-size: 16px;
+  font-size: clamp(15px, 1.24vw, 19px);
 }
-.join-panel {
-  padding: 10px 10px 10px 20px;
+progress {
+  appearance: none;
+  display: block;
+  flex: none;
+  width: min(12vw, 165px);
+  height: 9px;
+  border: none;
   border-radius: 20px;
+  overflow: hidden;
+  background: #eae3f8;
+  color: var(--p);
+}
+progress::-webkit-progress-bar {
+  background: #eae3f8;
+}
+progress::-webkit-progress-value {
+  background: var(--p);
+  border-radius: 20px;
+}
+progress::-moz-progress-bar {
+  background: var(--p);
+}
+.join-panel,
+.closed {
+  grid-area: 1/2/3/3;
   background: var(--p);
   color: white;
-  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 24px;
   text-align: center;
+  padding: clamp(14px, 1.4vw, 22px);
+  align-self: stretch;
+  font-weight: bold;
+}
+@media (min-width: 1051px) {
+  .join-panel,
+  .closed {
+    position: sticky;
+    top: calc(var(--header-height) + 10px);
+    max-height: max(
+      490px,
+      calc(100dvh - var(--header-height) - var(--bar-space) - 30px)
+    );
+  }
+}
+.join-panel > span {
+  font-size: clamp(16px, 1.35vw, 22px);
 }
 .join-panel a {
-  font-size: 15px;
+  font-size: clamp(15px, 1.25vw, 20px);
   color: inherit;
-  text-underline-offset: 3px;
+  text-underline-offset: 4px;
 }
-.join-panel .join-code {
-  font-size: clamp(34px, 3vw, 44px);
+.join-panel .open-player {
+  font-size: 15px;
+  font-weight: normal;
 }
 .zoom {
-  display: grid;
-  place-items: center;
-  gap: 2px;
   background: white;
   color: var(--p);
-  font-size: 12px;
-  padding: 3px 4px 6px;
+  text-align: center;
+  width: min(100%, 32vh);
+  padding: 0 0 10px;
+  border-radius: 16px;
+  overflow: hidden;
+  font-size: 14px;
+  margin: 4px 0 8px;
 }
 .zoom .qr {
-  width: 90px;
   display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.presenter :deep(.row) {
+  grid-template-columns: 24% repeat(var(--cols), minmax(0, 1fr));
+  margin: 0;
+  gap: clamp(6px, 0.65vw, 12px);
+}
+.presenter :deep(.board) {
+  display: grid;
+  gap: clamp(7px, 1.1vh, 14px);
+}
+.presenter :deep(.label) {
+  font-size: clamp(16px, 1.32vw, 21px);
 }
 .presenter :deep(.row button) {
-  min-height: clamp(64px, 9vh, 92px);
+  min-height: clamp(62px, 10.4vh, 116px);
+  font-size: clamp(15px, 1.24vw, 22px);
+  padding: 8px clamp(8px, 0.86vw, 16px);
 }
 .presenter :deep(.row button b) {
   margin-bottom: 5px;
+  font-size: clamp(13px, 1.1vw, 18px);
 }
-@media (min-width: 741px) and (max-height: 800px) {
-  .presenter :deep(.row) {
-    margin: 7px 0;
+.wrap,
+.slide {
+  overflow-wrap: anywhere;
+}
+.wrap {
+  gap: 5%;
+  min-height: calc(100dvh - var(--header-height) - var(--bar-space) - 85px);
+}
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.answers b {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: white;
+  padding: 14px 18px;
+  font-size: clamp(17px, 1.6vw, 27px);
+  border-radius: 16px;
+  max-width: 100%;
+  color: var(--c);
+}
+.answers span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 1.75em;
+  height: 1.75em;
+  border-radius: 50%;
+  background: var(--t);
+}
+@media (min-width: 1051px) and (max-height: 800px) {
+  .presenter {
+    margin-top: 12px;
+    row-gap: 10px;
   }
   .presenter :deep(.row button) {
-    padding: 8px 10px;
+    min-height: clamp(58px, 9.7vh, 74px);
   }
-  .board-heading {
-    margin: 12px 0;
+  .management {
+    margin: 10px 0;
+  }
+}
+@media (max-width: 1050px) {
+  .presenter {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+  }
+  .join-panel,
+  .closed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding: 12px;
+    border-radius: 18px;
+  }
+  .join-panel > span {
+    display: none;
+  }
+  .join-panel .join-code {
+    font-size: clamp(31px, 6vw, 42px);
+  }
+  .zoom {
+    grid-area: 1/2/4/3;
+    width: 116px;
+    padding-bottom: 5px;
+    font-size: 11px;
+    margin: 0;
+  }
+  .zoom .qr {
+    width: 92px;
+    margin: auto;
+  }
+  .board-heading p {
+    font-size: 14px;
+  }
+  .presenter :deep(.row button) {
+    min-height: 68px;
   }
 }
 @media (max-width: 740px) {
   .board-heading {
-    align-items: stretch;
-    flex-direction: column;
+    display: block;
   }
-  .join-panel {
-    justify-content: space-around;
-    gap: 8px;
-    padding: 10px;
-  }
-  .join-panel a {
-    font-size: 14px;
+  progress {
+    width: 100%;
+    margin-top: 12px;
+    height: 6px;
   }
   .presenter :deep(.row) {
     grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
@@ -325,10 +475,35 @@ onUnmounted(() => {
     padding: 10px;
   }
   .presenter :deep(.row .label) {
-    margin: 4px 0;
+    margin: 6px 0 2px;
+  }
+  .presenter :deep(.board) {
+    gap: 14px;
+  }
+  .management {
+    font-size: 14px;
+    justify-content: center;
+    gap: 16px;
+  }
+  .answers b {
+    width: 100%;
+    padding: 12px;
   }
 }
-
+@media (max-width: 520px) {
+  .host-nav,
+  .host-nav .actions-row {
+    justify-content: center;
+  }
+  .join-panel a,
+  .join-panel .open-player {
+    font-size: 14px;
+  }
+  .join-panel {
+    gap: 4px 6px;
+    padding: 10px;
+  }
+}
 .entry {
   margin-top: 18px;
   text-align: center;
@@ -337,7 +512,7 @@ onUnmounted(() => {
   background: var(--p);
   color: white;
   padding: 10px 10px 12px;
-  width: min(34%, 310px);
+  width: min(39%, 48vh, 500px);
   min-width: min(240px, 100%);
   font-weight: bold;
 }
@@ -353,7 +528,7 @@ onUnmounted(() => {
 }
 .join-code {
   display: block;
-  font-size: clamp(40px, 4.4vw, 54px);
+  font-size: clamp(36px, 3.5vw, 56px);
   color: #e2fb60;
   letter-spacing: 0.07em;
   padding-left: 0.07em;

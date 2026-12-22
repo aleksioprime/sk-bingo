@@ -18,7 +18,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     page.get_by_role("button", name="Войти").click()
     page.wait_for_selector(".catalog")
     api.cookies.update({c["name"]: c["value"] for c in page.context.cookies()})
-    api.post("/api/admin", json={"code": template, "listed": False}).raise_for_status()
+    api.post("/api/admin/demo/copy", json={"code": template, "listed": False}).raise_for_status()
     path = "/api/admin/" + template
     first, second = [api.post(path + "/runs", json={}).raise_for_status().json() for _ in range(2)]
     target = "/api/events/" + first["code"]

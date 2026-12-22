@@ -3,6 +3,7 @@ import { ask } from "./dialog";
 import ChoiceSelect from "./ChoiceSelect.vue";
 import { ref, nextTick, computed } from "vue";
 import RunHistory from "./RunHistory.vue";
+import CopyTemplate from "./CopyTemplate.vue";
 import Launch from "./Launch.vue";
 import Editor from "./Editor.vue";
 const editing = ref<Pick<EventInfo, "code">>(),
@@ -65,8 +66,6 @@ const manager = !props.user.moderator_for;
 const error = ref(""),
   code = ref(new URLSearchParams(location.search).get("event") || "");
 const list = ref<EventInfo[]>([]),
-  newCode = ref(""),
-  newListed = ref(true),
   busy = ref(false);
 const templates = computed(() =>
   list.value.map((e) => ({
@@ -91,12 +90,7 @@ async function update(path?: string, body?: object) {
   busy.value = true;
   error.value = "";
   try {
-    if (path === "/") {
-      const created = await request<{ code: string }>("/api/admin", body);
-      code.value = created.code;
-      newCode.value = "";
-      newListed.value = true;
-    } else if (path) await request("/api/admin" + path, body);
+    if (path) await request("/api/admin" + path, body);
     const data = await request<{ events: EventInfo[] }>(
       "/api/admin",
       undefined,
@@ -221,25 +215,6 @@ update();
         :can-replace="!!code"
         @import="openImported"
       />
-      <form
-        v-if="manager && list.some((e) => e.code === 'demo')"
-        class="box create-template"
-        @submit.prevent="
-          update('/', { code: newCode || undefined, listed: newListed })
-        "
-      >
-        <label
-          >Идентификатор нового шаблона (необязательно)<input
-            pattern="[a-z0-9][a-z0-9\-]{2,39}"
-            placeholder="От 3 до 40 символов, a-z, 0-9 и дефис"
-            v-model="newCode"
-        /></label>
-        <label
-          ><input type="checkbox" v-model="newListed" /> Показывать на
-          главной</label
-        >
-        <button class="primary">Создать по шаблону репетиции</button>
-      </form>
       <div v-if="list.length" class="template-select">
         <b>Шаблон бинго</b>
         <ChoiceSelect
@@ -284,6 +259,7 @@ update();
           >
             Редактировать вопросы и карточки
           </button>
+          <CopyTemplate :code="e.code" :title="e.title" />
           <button @click="exportJson(e.code)">Экспорт JSON</button>
         </div>
         <div class="actions-row settings" v-if="manager">
@@ -338,29 +314,10 @@ update();
   margin-top: 16px;
 }
 
-.create-template,
 .template-select {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 16px 22px;
-}
-.create-template > label:first-child {
-  flex: 1 1 370px;
-  min-width: 0;
-}
-.create-template input:not([type="checkbox"]) {
-  display: block;
-  margin: 8px 0 0;
-}
-.create-template > button,
-.create-template > label:nth-child(2) {
-  align-self: end;
-}
-.create-template > label:nth-child(2) {
-  min-height: 49px;
-}
-.template-select {
+  flex-wrap: wrap;
   margin: 28px 0 18px;
   gap: 10px 18px;
 }
@@ -384,16 +341,6 @@ update();
   min-width: min(255px, 100%);
 }
 @media (max-width: 740px) {
-  .create-template {
-    gap: 14px;
-  }
-  .create-template > label:first-child {
-    flex-basis: 100%;
-  }
-  .create-template > label:nth-child(2) {
-    min-height: 0;
-    align-self: center;
-  }
   .settings :deep(.state) {
     width: 100%;
   }

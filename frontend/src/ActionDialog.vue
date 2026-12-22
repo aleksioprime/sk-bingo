@@ -4,11 +4,13 @@ import { question } from "./dialog";
 import ChoiceSelect from "./ChoiceSelect.vue";
 const modal = ref<HTMLDialogElement>();
 const owner = ref("");
+const input = ref("");
 watch(
   question,
   (value) => {
     if (!value) return;
     owner.value = "";
+    input.value = value.input?.value ?? "";
     modal.value!.showModal();
   },
   { flush: "post" },
@@ -21,7 +23,9 @@ function finish() {
     modal.value?.returnValue === "accept"
       ? q.owners
         ? owner.value
-        : "ok"
+        : q.input
+          ? input.value.trim()
+          : "ok"
       : null,
   );
 }
@@ -58,13 +62,30 @@ function backdrop(e: MouseEvent) {
           :options="question.owners"
         />
       </template>
+      <label v-if="question.input">
+        <b>{{ question.input.label }}</b>
+        <input
+          v-model="input"
+          autofocus
+          required
+          :maxlength="question.input.limit"
+        />
+      </label>
       <div class="actions-row">
-        <button autofocus type="submit" value="cancel">Отмена</button>
+        <button
+          :autofocus="!question.input"
+          type="button"
+          @click="modal?.close('cancel')"
+        >
+          Отмена
+        </button>
         <button
           class="primary"
           :class="{ danger: question.danger }"
           value="accept"
-          :disabled="!!question.owners && !owner"
+          :disabled="
+            (!!question.owners && !owner) || (!!question.input && !input.trim())
+          "
         >
           {{ question.action }}
         </button>

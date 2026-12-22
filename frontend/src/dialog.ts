@@ -5,6 +5,7 @@ interface Question {
   details: string;
   action: string;
   danger?: boolean;
+  input?: { label: string; value: string; limit: number };
   owners?: { text: string; value: string }[];
 }
 export const question = shallowRef<

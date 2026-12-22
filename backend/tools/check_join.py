@@ -14,7 +14,7 @@ with sync_playwright() as pw:
     host.get_by_label("Логин").fill("admin")
     host.get_by_label("Пароль").fill(os.environ["ADMIN_KEY"])
     host.get_by_role("button", name="Войти").click()
-    host.locator("li").filter(has_text="Пример").first.locator(".start").click()
+    host.locator('li:has(a[href="/admin?event=demo"]) .start').click()
     host.locator("dialog[open], .qr").first.wait_for()
     if host.get_by_role("dialog").is_visible():
         host.get_by_role("dialog").get_by_role("button", name="Запустить сессию").click()
@@ -48,7 +48,7 @@ with sync_playwright() as pw:
     guest.wait_for_selector(".row")
     assert guest.url == target
     assert guest.locator(".player-base a").count() == 0
-    assert guest.locator('header a[href="/join"]').is_visible()
+    assert guest.locator("header a").count() == 0
     assert guest.context.request.get(base + "/api/events").status == 401
     cells = host.locator(".board .row button")
     assert cells.count() == guest.locator(".row button").count() == 20
@@ -81,6 +81,11 @@ with sync_playwright() as pw:
             const dock = document.querySelector('.question-nav').getBoundingClientRect()
             return Math.abs(base.bottom - dock.top) < 1 && Math.abs(dock.bottom - innerHeight) < 1
         }""")
+    organizer.goto(base + "/e/s-missing-session/screen")
+    organizer.get_by_role("heading", name="Сессия недоступна").wait_for()
+    assert organizer.locator("header nav,.host-nav,.join-code").count() == 0
+    organizer.get_by_role("link", name="Перейти к моим бинго").click()
+    organizer.wait_for_selector(".catalog")
     organizer.close()
     guest.get_by_text("← Всё поле").click()
     guest.locator(".row button").first.click()

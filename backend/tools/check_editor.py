@@ -1,26 +1,36 @@
 """Exercise the editor using an isolated local event."""
 
 import os
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
 from playwright.sync_api import sync_playwright
 
 base = "http://localhost:5196"
-code = "editor-" + uuid4().hex[:8]
+title = "editor-" + uuid4().hex[:8]
 key = os.environ["ADMIN_KEY"]
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome")
     page = browser.new_page(viewport={"width": 1280, "height": 920})
     page.set_default_timeout(6000)
     page.on("pageerror", lambda e: print("ERROR", e))
-    page.goto(base + "/admin?event=" + code)
+    page.goto(base + "/admin?event=demo")
     page.get_by_label("Логин").fill("admin")
     page.locator("input[type=password]").fill(key)
     page.get_by_text("Войти").click()
-    page.get_by_label("Идентификатор нового шаблона").fill(code)
-    page.get_by_role("button", name="Создать по шаблону репетиции").click()
-    page.get_by_role("combobox", name="Шаблон бинго").filter(has_text=code).wait_for()
+    page.get_by_role("button", name="Создать копию").click()
+    dialog = page.get_by_role("dialog")
+    field = dialog.get_by_label("Название копии")
+    field.fill("   ")
+    assert dialog.get_by_role("button", name="Создать копию").is_disabled()
+    field.fill(title)
+    with page.expect_response("**/api/admin/demo/copy") as response:
+        dialog.get_by_role("button", name="Создать копию").click()
+    assert response.value.ok
+    page.wait_for_url(base + "/admin?event=b-*")
+    code = parse_qs(urlsplit(page.url).query)["event"][0]
+    page.get_by_role("combobox", name="Шаблон бинго").filter(has_text=title).wait_for()
     status = page.get_by_role("combobox", name="Статус шаблона")
     status.click()
     page.keyboard.press("End")

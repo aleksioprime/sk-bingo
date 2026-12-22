@@ -39,7 +39,8 @@ def test_session(login):
         path = "/api/events/" + code
         root = "/api/admin"
         assert c.get(root).status_code == 401
-        assert c.post(root, json={"code": code}, headers=mod).status_code == 403
+        assert c.post(root, json={"code": code, "content": content}, headers=mod).status_code == 403
+        assert c.post(root, json={"code": code}, headers=auth).status_code == 422
         assert c.post(root, json={"code": code, "content": content}, headers=auth).is_success
         assert c.get("/api/me", headers=auth).json()["is_admin"]
         code = launch(c, auth, code)["code"]
@@ -278,6 +279,29 @@ def test_accounts(login):
             "/api/events/" + run + "/vote", json={"token": uuid4().hex, "answers": [0] * 16}
         ).is_success
         path = "/api/admin/" + first
+        duplicate = path + "/copy"
+        assert c.post(duplicate, json={}).status_code == 401
+        for denied in [other, login(c, "moderator")]:
+            assert c.post(duplicate, headers=denied, json={}).status_code == 403
+        assert c.post(duplicate, headers=author, json={"heading": " "}).status_code == 422
+        assert c.post(duplicate, headers=author, json={"code": first}).status_code == 409
+        source = c.get(path + "/content", headers=author).raise_for_status().json()
+        for actor in (author, admin):
+            copy = (
+                c.post(duplicate, headers=actor, json={"heading": "Новая игра", "listed": False})
+                .raise_for_status()
+                .json()["code"]
+            )
+            copied = (
+                c.get("/api/admin/" + copy + "/content", headers=actor).raise_for_status().json()
+            )
+            assert copied == source | {"labels": source["labels"] | {"heading": "Новая игра"}}
+            entry = next(
+                e for e in c.get("/api/admin", headers=actor).json()["events"] if e["code"] == copy
+            )
+            assert not entry["runs"] and not entry["listed"]
+            assert entry["owner"] == ("admin" if actor == admin else first)
+        assert c.get(path + "/content", headers=author).json() == source
         run_path = "/api/admin/" + run
         assert c.post("/api/runs/" + run, headers=other, json={"end": True}).status_code == 403
         for target in [

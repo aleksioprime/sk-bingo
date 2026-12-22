@@ -2,6 +2,7 @@
 import { onMounted, onUnmounted, ref } from "vue";
 import { request } from "./common";
 
+import CopyTemplate from "./CopyTemplate.vue";
 import Launch from "./Launch.vue";
 type Entry = {
   active_code: string | null;
@@ -76,7 +77,7 @@ function count(n: number, one: string, few: string, many: string) {
                   ? "Шаблон"
                   : "Запуск отключён"
             }}</strong>
-            <span>{{ e.code === "demo" ? "Пример" : "#" + e.code }}</span>
+            <span v-if="e.code !== 'demo'">#{{ e.code }}</span>
           </div>
           <p class="occasion">{{ e.occasion }}</p>
           <h2>{{ e.title }}</h2>
@@ -105,6 +106,7 @@ function count(n: number, one: string, few: string, many: string) {
             >
             <a :href="'/admin?event=' + e.code + '#history'">История сессий</a>
             <a :href="'/admin?event=' + e.code">Настройки</a>
+            <CopyTemplate :code="e.code" :title="e.title" />
           </div>
         </div>
         <div v-if="e.current" aria-hidden="true" class="ticket">
@@ -220,6 +222,11 @@ h2 {
   color: inherit;
   text-underline-offset: 4px;
 }
+.actions :deep(.duplicate) {
+  background: white;
+  color: var(--p);
+  padding: 12px 16px;
+}
 .actions .start,
 .actions .project {
   text-decoration: none;
@@ -272,6 +279,7 @@ h2 {
     flex: 1 0 auto;
     padding-inline: 8px;
   }
+  .actions :deep(.duplicate),
   .actions .project,
   .actions :deep(.start) {
     text-align: center;

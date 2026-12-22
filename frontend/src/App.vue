@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted } from "vue";
 import {
   api,
   home,
@@ -12,6 +12,7 @@ import {
 import { useLive } from "./live";
 import { beforeLeave } from "./dialog";
 import ActionDialog from "./ActionDialog.vue";
+import SessionUnavailable from "./SessionUnavailable.vue";
 import Play from "./Play.vue";
 import Results from "./Results.vue";
 import Screen from "./Screen.vue";
@@ -55,6 +56,8 @@ const view = ref(
 const data = ref<Content>();
 const { stats, status, removed } = useLive(data);
 const error = ref("");
+const inaccessible = ref(false);
+const unavailable = computed(() => removed.value || inaccessible.value);
 const portrait = ref(false);
 function go(name: string, summary = false) {
   view.value = name;
@@ -71,9 +74,13 @@ async function loadEvent() {
     data.value = await request<Content>(
       screen ? "/api/admin/" + code + "/screen" : api,
     );
+    inaccessible.value = false;
     error.value = "";
     document.title = data.value.labels.heading + " · СК Бинго";
   } catch (e) {
+    inaccessible.value =
+      e instanceof HttpError && [403, 404].includes(e.status);
+    if (inaccessible.value) document.title = "Сессия недоступна · СК Бинго";
     error.value = (e as Error).message;
     if (e instanceof HttpError && e.transient) {
       error.value = "Не удалось подключиться. Повторяем автоматически…";
@@ -153,7 +160,9 @@ if (restricted) {
 </script>
 <template>
   <ActionDialog />
-  <main>
+  <main
+    :class="{ fallback: unavailable, projector: screen && data && !removed }"
+  >
     <header ref="header" :class="{ pinned: data || (user && !screen) }">
       <img src="/logo.png" alt="Международная гимназия Сколково" />
       <a v-if="joinPage" href="/login">Организаторам</a>
@@ -171,15 +180,16 @@ if (restricted) {
         </div>
       </nav>
       <span
-        v-if="data"
+        v-if="data && !removed"
         class="connection"
         role="status"
         :class="{ connected: status === 'На связи' }"
         >{{ status }}</span
       >
-      <a v-if="event && (data?.can_manage || user)" href="/">Все бинго</a>
-      <a v-else-if="event && !screen" href="/join">Ввести код</a>
-      <nav v-if="event && (!screen || user)">
+      <a v-if="data && !removed && (data.can_manage || user)" href="/"
+        >Все бинго</a
+      >
+      <nav v-if="data && !removed">
         <button
           v-for="name in [screen ? 'Ведущий' : 'Моё бинго', 'Итоги', 'Облако']"
           :key="name"
@@ -190,7 +200,7 @@ if (restricted) {
         </button>
       </nav>
     </header>
-    <p v-if="error" role="alert">
+    <p v-if="error && !unavailable" role="alert">
       {{ error }} <a v-if="event && !screen" href="/join">Ввести код сессии</a>
     </p>
     <section v-if="joinPage" class="participant">
@@ -215,9 +225,11 @@ if (restricted) {
     </p>
 
     <p v-else-if="!data && !error">Загружаем бинго…</p>
-    <p v-else-if="removed" role="alert">
-      Сессия удалена. <a href="/join">Ввести другой код</a>
-    </p>
+    <SessionUnavailable
+      v-else-if="unavailable"
+      :screen="screen"
+      :removed="removed"
+    />
     <template v-else-if="data">
       <div
         v-if="!screen"
@@ -249,10 +261,30 @@ if (restricted) {
     </footer>
     <img alt="" class="city" src="/city.webp" />
   </div>
-  <img v-else alt="" class="city" src="/city.webp" />
+  <img
+    v-else-if="!screen || !data || removed"
+    alt=""
+    class="city"
+    src="/city.webp"
+  />
 </template>
 
 <style scoped>
+.fallback {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(24px, 4vh, 52px);
+}
+.fallback header {
+  padding-block: 12px;
+}
+.fallback header img {
+  width: 152px;
+}
+.projector {
+  width: min(1480px, 94%);
+}
+
 .connection {
   font-size: 14px;
   color: #774701;

@@ -38,7 +38,11 @@ async def main(base: str, users: int, temporary: str | None):
                 raise RuntimeError("Нужен доступный шаблон без открытых сессий")
         else:
             created_template = (
-                (await client.post("/api/admin", json={"code": template, "listed": False}))
+                (
+                    await client.post(
+                        "/api/admin/demo/copy", json={"code": template, "listed": False}
+                    )
+                )
                 .raise_for_status()
                 .json()
             )
