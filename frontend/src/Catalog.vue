@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from "vue";
-import { request } from "./common";
+import { request, templateLabel } from "./common";
 
 import CopyTemplate from "./CopyTemplate.vue";
 import Launch from "./Launch.vue";
@@ -77,7 +77,7 @@ function count(n: number, one: string, few: string, many: string) {
                   ? "Шаблон"
                   : "Запуск отключён"
             }}</strong>
-            <span v-if="e.code !== 'demo'">#{{ e.code }}</span>
+            <span v-if="templateLabel(e.code)">#{{ e.code }}</span>
           </div>
           <p class="occasion">{{ e.occasion }}</p>
           <h2>{{ e.title }}</h2>

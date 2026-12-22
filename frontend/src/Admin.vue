@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { request, type User, type TemplateInfo, type Content } from "./common";
+import {
+  request,
+  templateLabel,
+  type User,
+  type TemplateInfo,
+  type Content,
+} from "./common";
 import Editor from "./Editor.vue";
 import Exchange from "./Exchange.vue";
 import ChoiceSelect from "./ChoiceSelect.vue";
@@ -121,12 +127,12 @@ update();
               >
             </div>
             <h3>{{ e.title }}</h3>
-            <small
-              >#{{ e.code
-              }}<template v-if="user.is_admin">
-                · {{ e.owner }}</template
-              ></small
-            >
+            <small v-if="templateLabel(e.code) || user.is_admin">
+              <template v-if="templateLabel(e.code)"
+                >#{{ e.code }}{{ user.is_admin ? " · " : "" }}</template
+              >
+              <template v-if="user.is_admin">{{ e.owner }}</template>
+            </small>
           </div>
           <div class="actions-row">
             <a :href="'/settings/' + e.code + '#history'"

@@ -8,6 +8,7 @@ import Launch from "./Launch.vue";
 import Editor from "./Editor.vue";
 import {
   request,
+  templateLabel,
   type Content,
   type User,
   type BingoRun,
@@ -39,6 +40,11 @@ function closeEditor() {
   editing.value = false;
   imported.value = undefined;
 }
+function savedMessage(code: string) {
+  return templateLabel(code)
+    ? "Изменения сохранены · " + code
+    : "Изменения сохранены";
+}
 async function saved(nextCode: string) {
   if (nextCode !== e.value?.code) {
     location.assign("/settings/" + nextCode + "?created=1");
@@ -46,7 +52,7 @@ async function saved(nextCode: string) {
   }
   closeEditor();
   await update();
-  if (!error.value) notice.value = "Изменения сохранены · " + nextCode;
+  if (!error.value) notice.value = savedMessage(nextCode);
   window.scrollTo(0, 0);
 }
 async function exportJson(target: string) {
@@ -57,7 +63,7 @@ async function exportJson(target: string) {
       "/api/admin/" + target + "/export",
       undefined,
     );
-    download("bingo-" + target + ".json", data);
+    download("bingo-" + (templateLabel(target) || "event") + ".json", data);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -93,7 +99,7 @@ async function update(path?: string, body?: object) {
     if (first) {
       const historyLink = !!session.value || location.hash === "#history";
       if (new URLSearchParams(location.search).has("created"))
-        notice.value = "Изменения сохранены · " + e.value.code;
+        notice.value = savedMessage(e.value.code);
       history.replaceState(
         null,
         "",
@@ -199,7 +205,7 @@ update();
   />
   <fieldset v-else :disabled="busy">
     <div class="box">
-      <div class="over">#{{ e.code }}</div>
+      <div v-if="templateLabel(e.code)" class="over">#{{ e.code }}</div>
       <div class="line template-title">
         <h3>{{ e.title }}</h3>
         <Launch

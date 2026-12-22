@@ -90,8 +90,10 @@ async function change() {
     <div class="summary">
       <span class="avatar" aria-hidden="true">{{ initials }}</span>
       <div>
-        <b>{{ user.display_name || user.login }}</b
-        ><span v-if="user.display_name">{{ user.login }}</span>
+        <b>{{ user.display_name || user.login }}</b><span
+          v-if="user.display_name"
+          >{{ user.login }}</span
+        >
       </div>
       <strong>{{ role }}</strong>
     </div>
@@ -140,8 +142,8 @@ async function change() {
             </p>
           </template>
         </fieldset>
-        <p v-if="saved && !dirty" role="status" class="status">
-          Данные сохранены
+        <p class="status" role="status">
+          {{ saved && !dirty ? "Данные сохранены" : "" }}
         </p>
         <p v-if="detailsError" role="alert" class="warn">{{ detailsError }}</p>
         <button class="primary" :disabled="!dirty || saving || changing">
@@ -180,12 +182,13 @@ async function change() {
               maxlength="256"
           /></label>
         </fieldset>
-        <p class="muted">
-          {{
-            dirty
-              ? "Сначала сохраните личные данные или верните прежние значения."
-              : "После смены пароля войдите заново на всех устройствах."
-          }}
+        <p class="muted password-hint" aria-live="polite">
+          <span :class="{ inactive: dirty }"
+            >После смены пароля войдите заново на всех устройствах.</span
+          >
+          <span :class="{ inactive: !dirty }"
+            >Сначала сохраните личные данные или верните прежние значения.</span
+          >
         </p>
         <p v-if="passwordError" role="alert" class="warn">
           {{ passwordError }}
@@ -288,6 +291,18 @@ input:read-only {
 button {
   margin-top: auto;
   align-self: start;
+}
+.status {
+  min-height: 1lh;
+}
+.password-hint {
+  display: grid;
+}
+.password-hint span {
+  grid-area: 1 / 1;
+}
+.password-hint .inactive {
+  visibility: hidden;
 }
 form > p:last-of-type {
   margin: 4px 0 20px;

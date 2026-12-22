@@ -48,7 +48,8 @@ with sync_playwright() as pw:
     guest.wait_for_selector(".row")
     assert guest.url == target
     assert guest.locator(".player-base a").count() == 0
-    assert guest.locator("header a").count() == 0
+    assert guest.locator("header a:not(.brand)").count() == 0
+    assert guest.get_by_role("link", name="На главную").get_attribute("href") == "/join"
     assert guest.context.request.get(base + "/api/events").status == 401
     cells = host.locator(".board .row button")
     assert cells.count() == guest.locator(".row button").count() == 20

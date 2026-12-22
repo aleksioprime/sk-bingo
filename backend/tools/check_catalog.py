@@ -36,6 +36,12 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
         page.get_by_role("link", name="Управление").click()
         page.get_by_role("heading", name="Управление бинго").wait_for()
         assert page.locator("#history").count() == 0
+        page.locator('a[href="/settings/demo"]').wait_for()
+        assert "#demo" not in page.locator("body").inner_text()
+        page.locator('a[href="/settings/demo"]').click()
+        page.get_by_text("Редактировать вопросы и карточки").wait_for()
+        assert "#demo" not in page.locator("body").inner_text()
+        page.get_by_role("link", name="Управление").click()
         page.get_by_label("Поиск бинго").fill(code)
         page.get_by_role("combobox", name="Фильтр по статусу").click()
         page.get_by_role("option", name="Скрыты из каталога").click()

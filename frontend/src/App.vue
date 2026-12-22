@@ -178,7 +178,14 @@ if (restricted) {
     :class="{ fallback: unavailable, projector: screen && data && !removed }"
   >
     <header ref="header" :class="{ pinned: data || (user && !screen) }">
-      <img src="/logo.png" alt="Международная гимназия Сколково" />
+      <a
+        class="brand"
+        :href="event && !screen && !data?.can_manage ? '/join' : '/'"
+        aria-label="На главную"
+        @click="navigate"
+      >
+        <img src="/logo.png" alt="Международная гимназия Сколково" />
+      </a>
       <a v-if="joinPage" href="/login">Организаторам</a>
       <nav v-if="user && !screen" class="account" @click="navigate">
         <div class="links">
@@ -294,6 +301,10 @@ if (restricted) {
 </template>
 
 <style scoped>
+.brand {
+  display: flex;
+  border-radius: 6px;
+}
 .fallback {
   display: flex;
   flex-direction: column;

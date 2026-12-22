@@ -22,6 +22,8 @@ export interface Round {
 export function options(r: Round, i: number) {
   return r.custom[i] ?? r.opts;
 }
+// The original staff meeting uses a legacy route key, not a public label.
+export const templateLabel = (code: string) => (code === "demo" ? "" : code);
 export interface TemplateInfo<Runs> {
   owner: string;
   runs: Runs;

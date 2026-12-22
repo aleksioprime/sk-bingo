@@ -39,15 +39,23 @@ with sync_playwright() as pw:
     save = org.get_by_role("button", name="Сохранить", exact=True)
     identity = org.get_by_label("Имя и фамилия")
     assert save.is_disabled() and not org.get_by_label("Логин", exact=True).is_editable()
-    identity.fill("Анна Петрова")
-    assert save.is_enabled()
-    identity.fill("")
-    assert save.is_disabled()
+    for width in (320, 375, 768, 1024, 1440):
+        org.set_viewport_size({"width": width, "height": 812})
+        buttons = org.locator(".profile form button")
+        bounds = "els => els.map(el => [el.offsetTop, el.offsetLeft, el.offsetWidth])"
+        before = buttons.evaluate_all(bounds)
+        identity.fill("Анна Петрова")
+        assert save.is_enabled() and buttons.evaluate_all(bounds) == before
+        identity.fill("")
+        assert save.is_disabled() and buttons.evaluate_all(bounds) == before
+    org.set_viewport_size({"width": 360, "height": 812})
     identity.fill("Анна Петрова")
     save.click()
     org.get_by_text("Данные сохранены").wait_for()
     assert org.get_by_title("Мой профиль").inner_text() == "Анна Петрова"
-    org.reload()
+    org.get_by_role("link", name="На главную").click()
+    org.wait_for_url(base + "/")
+    org.get_by_title("Мой профиль").click()
     identity.wait_for()
     assert identity.input_value() == "Анна Петрова" and save.is_disabled()
     assert org.evaluate("document.documentElement.scrollWidth<=innerWidth")

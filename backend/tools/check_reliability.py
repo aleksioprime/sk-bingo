@@ -65,7 +65,10 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
         api.post(
             manage + "/delete", json={"expected_n": 1, "confirm_join_code": created["join_code"]}
         ).raise_for_status()
-        page.get_by_role("alert").get_by_text("Ввести другой код").wait_for()
+        unavailable = page.get_by_role("alert")
+        unavailable.get_by_role("heading", name="Сессия удалена").wait_for()
+        link = unavailable.get_by_role("link", name="Присоединиться по коду")
+        assert link.get_attribute("href") == "/join"
         page.close()
         print("Lost acknowledgement OK" if lost_ack else "Offline queue OK")
     # The results screen still works in browsers where EventSource is unavailable.
