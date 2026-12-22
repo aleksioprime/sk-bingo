@@ -24,8 +24,8 @@ import Users from "./Users.vue";
 import Join from "./Join.vue";
 const joinPage = /^\/join\/?$/.test(location.pathname);
 const loginPage = /^\/login\/?$/.test(location.pathname);
-if (joinPage) document.title = "Вход по коду · СК Бинго";
-if (loginPage) document.title = "Вход организатора · СК Бинго";
+if (joinPage) document.title = "Вход по коду · Бинго";
+if (loginPage) document.title = "Вход организатора · Бинго";
 const users = location.pathname === "/users";
 const profile = location.pathname === "/profile";
 const management = /^\/admin\/?$/.test(location.pathname);
@@ -37,8 +37,8 @@ const settings =
   !!settingsPath ||
   (management && (query.has("event") || query.has("session")));
 const admin = management && !settings;
-if (admin) document.title = "Управление бинго · СК Бинго";
-if (settings) document.title = "Настройки бинго · СК Бинго";
+if (admin) document.title = "Управление · Бинго";
+if (settings) document.title = "Настройки · Бинго";
 const catalog =
   location.pathname === "/" || location.pathname === "/index.html";
 const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
@@ -88,11 +88,11 @@ async function loadEvent() {
     );
     inaccessible.value = false;
     error.value = "";
-    document.title = data.value.labels.heading + " · СК Бинго";
+    document.title = data.value.labels.heading + " · Бинго";
   } catch (e) {
     inaccessible.value =
       e instanceof HttpError && [403, 404].includes(e.status);
-    if (inaccessible.value) document.title = "Сессия недоступна · СК Бинго";
+    if (inaccessible.value) document.title = "Сессия недоступна · Бинго";
     error.value = (e as Error).message;
     if (e instanceof HttpError && e.transient) {
       error.value = "Не удалось подключиться. Повторяем автоматически…";
@@ -117,7 +117,7 @@ function clear() {
   user.value = undefined;
   data.value = undefined;
   error.value = "";
-  document.title = "СК Бинго";
+  document.title = "Бинго";
 }
 async function navigate(event: MouseEvent) {
   if (
@@ -216,7 +216,7 @@ if (restricted) {
       {{ error }} <a v-if="event && !screen" href="/join">Ввести код сессии</a>
     </p>
     <section v-if="joinPage" class="participant">
-      <h1>СК Бинго</h1>
+      <h1>Бинго</h1>
       <Join />
     </section>
     <p

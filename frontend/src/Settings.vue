@@ -89,7 +89,7 @@ async function update(path?: string, body?: object) {
       e.value.title +
       " · " +
       (manager ? "Настройки" : "Модерация") +
-      " · СК Бинго";
+      " · Бинго";
     if (first) {
       const historyLink = !!session.value || location.hash === "#history";
       if (new URLSearchParams(location.search).has("created"))

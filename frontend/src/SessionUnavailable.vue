@@ -4,7 +4,7 @@ defineProps<{ screen: boolean; removed: boolean }>();
 <template>
   <section class="unavailable" role="alert">
     <div>
-      <div class="over">{{ screen ? "Экран ведущего" : "СК Бинго" }}</div>
+      <div class="over">{{ screen ? "Экран ведущего" : "Бинго" }}</div>
       <h1>{{ removed ? "Сессия удалена" : "Сессия недоступна" }}</h1>
       <p v-if="screen">
         <template v-if="!removed"

@@ -41,7 +41,7 @@ const changed = new URLSearchParams(location.search).has("changed");
 <template>
   <section>
     <div>
-      <div class="over">СК Бинго</div>
+      <div class="over">Бинго</div>
       <h1>{{ profile ? "Смена пароля" : "Вход для организаторов" }}</h1>
       <p v-if="profile">
         После смены пароля войдите заново на всех устройствах.
