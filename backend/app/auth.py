@@ -63,6 +63,10 @@ class Change(Identity):
     password: Password | None = None
 
 
+class ProfileChange(Identity):
+    previous: str | None = Field(default=None, min_length=1, max_length=256)
+
+
 class PasswordChange(Identity):
     previous: str = Field(min_length=1, max_length=256)
     password: Password
@@ -235,6 +239,53 @@ async def update_identity(conn, uid, data: Identity):
         if exc.orig.sqlstate == "23505":
             raise HTTPException(409, "Этот логин занят") from exc
         raise
+
+
+@router.post("/profile")
+async def save_profile(data: ProfileChange, user: User, request: Request):
+    if data.login is not None:
+        if not user.is_admin:
+            raise HTTPException(403, "Логин меняет администратор")
+        if not data.previous:
+            raise HTTPException(422, "Подтвердите изменение логина текущим паролем")
+        try:
+            verified = await verify(user.login, data.previous)
+        except HTTPException as exc:
+            if exc.status_code == 401:
+                raise HTTPException(403, "Проверьте текущий пароль") from exc
+            raise
+        if verified.id != user.id:
+            raise HTTPException(409, "Войдите заново")
+    async with engine.begin() as conn:
+        current = (
+            await conn.execute(
+                text("""
+            SELECT password_hash, is_admin FROM users JOIN sessions ON user_id=id
+            WHERE id=:uid AND digest=:token AND expires_at>now() AND is_active
+            FOR UPDATE OF users
+        """),
+                {"uid": user.id, "token": digest(request)},
+            )
+        ).first()
+        if not current:
+            raise HTTPException(401, "Войдите заново")
+        if data.login is not None:
+            if not current.is_admin or current.password_hash != verified.password_hash:
+                raise HTTPException(409, "Войдите заново")
+            await conn.execute(
+                text("DELETE FROM sessions WHERE user_id=:uid AND digest<>:token"),
+                {"uid": user.id, "token": digest(request)},
+            )
+        await update_identity(conn, user.id, data)
+        return (
+            (
+                await conn.execute(
+                    text(f"SELECT {fields} FROM users WHERE id=:uid"), {"uid": user.id}
+                )
+            )
+            .mappings()
+            .one()
+        )
 
 
 @router.post("/password")

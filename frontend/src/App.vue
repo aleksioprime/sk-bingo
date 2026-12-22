@@ -20,6 +20,7 @@ import Admin from "./Admin.vue";
 import Settings from "./Settings.vue";
 import Catalog from "./Catalog.vue";
 import Account from "./Account.vue";
+import Profile from "./Profile.vue";
 import Users from "./Users.vue";
 import Join from "./Join.vue";
 const joinPage = /^\/join\/?$/.test(location.pathname);
@@ -37,6 +38,7 @@ const settings =
   !!settingsPath ||
   (management && (query.has("event") || query.has("session")));
 const admin = management && !settings;
+if (profile) document.title = "Мой профиль · Бинго";
 if (admin) document.title = "Управление · Бинго";
 if (settings) document.title = "Настройки · Бинго";
 const catalog =
@@ -185,7 +187,7 @@ if (restricted) {
           <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
         </div>
         <div class="identity">
-          <a href="/profile" title="Сменить пароль">{{
+          <a href="/profile" title="Мой профиль">{{
             user.display_name || user.login
           }}</a>
           <button class="small" @click="logout">Выйти</button>
@@ -227,7 +229,11 @@ if (restricted) {
       Проверяем вход…
     </p>
     <Account v-else-if="restricted && !user" @signed="signed" />
-    <Account v-else-if="profile" profile :user="user" />
+    <Profile
+      v-else-if="profile && user"
+      :user="user"
+      @updated="user = $event"
+    />
     <Users v-else-if="users && user?.is_admin" :me="user" />
     <p v-else-if="users">Нужен доступ администратора</p>
     <Catalog v-else-if="catalog && !user?.moderator_for" />

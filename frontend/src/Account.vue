@@ -1,39 +1,26 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { request, type User } from "./common";
-const props = defineProps<{ profile?: boolean; user?: User }>();
+
 const emit = defineEmits<{ signed: [user: User] }>();
-const login = ref(props.user?.login ?? ""),
-  name = ref(props.user?.display_name ?? ""),
+const login = ref(""),
   password = ref(""),
-  previous = ref(""),
   error = ref(""),
   busy = ref(false);
 async function submit() {
   busy.value = true;
   error.value = "";
   try {
-    if (props.profile) {
-      await request("/api/password", {
-        previous: previous.value,
-        login: props.user?.is_admin ? login.value : undefined,
-        display_name: name.value,
-        password: password.value,
-      });
-      location.replace("/login?changed");
-    } else {
-      const user = await request<User>("/api/login", {
-        login: login.value,
-        password: password.value,
-      });
-      emit("signed", user);
-    }
+    const user = await request<User>("/api/login", {
+      login: login.value,
+      password: password.value,
+    });
+    emit("signed", user);
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
     busy.value = false;
     password.value = "";
-    previous.value = "";
   }
 }
 const changed = new URLSearchParams(location.search).has("changed");
@@ -42,46 +29,18 @@ const changed = new URLSearchParams(location.search).has("changed");
   <section>
     <div>
       <div class="over">Бинго</div>
-      <h1>{{ profile ? "Смена пароля" : "Вход для организаторов" }}</h1>
-      <p v-if="profile">
-        После смены пароля войдите заново на всех устройствах.
-      </p>
-      <p v-else>
+      <h1>Вход для организаторов</h1>
+      <p>
         Участвуете в бинго?
         <a href="/join">Введите код с экрана ведущего</a> или отсканируйте
         QR-код.
       </p>
     </div>
     <form class="box" @submit.prevent="submit">
-      <p v-if="changed && !profile" role="status">
+      <p v-if="changed" role="status">
         Пароль изменён. Войдите с новым паролем.
       </p>
-      <template v-if="profile">
-        <label
-          >Имя и фамилия<input
-            v-model.trim="name"
-            maxlength="100"
-            autocomplete="name"
-        /></label>
-        <label
-          >Логин<input
-            v-model.trim="login"
-            :readonly="!user?.is_admin"
-            autocomplete="username"
-            required
-            maxlength="40"
-            autocapitalize="none"
-        /></label>
-      </template>
-      <label v-if="profile"
-        >Текущий пароль<input
-          required
-          type="password"
-          autocomplete="current-password"
-          maxlength="256"
-          v-model="previous"
-      /></label>
-      <label v-else
+      <label
         >Логин<input
           required
           name="login"
@@ -91,20 +50,16 @@ const changed = new URLSearchParams(location.search).has("changed");
           v-model.trim="login"
       /></label>
       <label
-        >{{ profile ? "Новый пароль" : "Пароль"
-        }}<input
+        >Пароль<input
           required
           type="password"
-          :autocomplete="profile ? 'new-password' : 'current-password'"
-          :minlength="profile ? 12 : 1"
+          autocomplete="current-password"
           maxlength="256"
           v-model="password"
       /></label>
-      <p v-if="profile">Не менее 12 символов</p>
+
       <p v-if="error" role="alert" class="warn">{{ error }}</p>
-      <button class="primary" :disabled="busy">
-        {{ profile ? "Сменить пароль" : "Войти" }}
-      </button>
+      <button class="primary" :disabled="busy">Войти</button>
     </form>
   </section>
 </template>

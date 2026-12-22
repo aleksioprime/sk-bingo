@@ -612,3 +612,35 @@ def test_profiles_and_transfer(login):
         assert c.get("/api/me", headers=org).status_code == 401
         renewed = login(c, credentials["login"], password["password"])
         assert c.get("/api/me", headers=renewed).json()["display_name"] == "Новое имя"
+
+
+def test_profile_independent_save(login):
+    with TestClient(app) as c:
+        admin = login(c)
+        account = {"login": "edit-" + uuid4().hex[:8], "password": uuid4().hex}
+        uid = c.post("/api/users", headers=admin, json=account).raise_for_status().json()["id"]
+        auth = login(c, account["login"], account["password"])
+        path = "/api/profile"
+        assert c.post(path, json={}).status_code == 401
+        assert c.post(path, headers=auth, json={"login": "other"}).status_code == 403
+        assert c.post(path, headers=auth, json={"is_admin": True}).status_code == 422
+        assert (
+            c.post(path, headers=auth, json={"display_name": " Имя "}).json()["display_name"]
+            == "Имя"
+        )
+        assert c.get("/api/me", headers=auth).json()["display_name"] == "Имя"
+        c.post(
+            "/api/users/" + str(uid), headers=admin, json={"is_active": True, "is_admin": True}
+        ).raise_for_status()
+        auth = login(c, account["login"], account["password"])
+        second = login(c, account["login"], account["password"])
+        change = {"login": "new-" + uuid4().hex[:8]}
+        assert c.post(path, headers=auth, json=change).status_code == 422
+        assert c.post(path, headers=auth, json=change | {"previous": "wrong"}).status_code == 403
+        change["previous"] = account["password"]
+        assert c.post(path, headers=auth, json=change | {"login": "admin"}).status_code == 409
+        assert c.get("/api/me", headers=second).is_success
+        assert c.post(path, headers=auth, json=change).json()["login"] == change["login"]
+        assert c.get("/api/me", headers=second).status_code == 401
+        assert c.get("/api/me", headers=auth).is_success
+        login(c, change["login"], account["password"])
