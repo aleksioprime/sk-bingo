@@ -28,6 +28,7 @@ const priorities = computed(() => {
 });
 const props = defineProps<{
   code: string;
+  title?: string;
   imported?: Content;
 }>();
 const emit = defineEmits<{ close: []; saved: [code: string] }>();
@@ -321,7 +322,7 @@ if (props.imported) {
 </script>
 <template>
   <div class="line">
-    <h3>{{ code ? "Редактор · " + code : "Новое бинго" }}</h3>
+    <h3>{{ code ? "Редактор · " + title : "Новое бинго" }}</h3>
     <button @click="close" :disabled="busy">Отмена</button>
   </div>
   <p v-if="!data" role="status">{{ error || "Загружаем вопросы…" }}</p>
@@ -330,7 +331,7 @@ if (props.imported) {
       JSON проверен. {{ data.labels.heading }} ·
       {{
         code
-          ? "Сохранение заменит содержимое «" + code + "»."
+          ? "Сохранение заменит содержимое «" + title + "»."
           : "Код входа появится при запуске сессии."
       }}
     </p>
@@ -646,8 +647,8 @@ if (props.imported) {
       <p class="warn" role="alert" v-if="error">{{ error }}</p>
       <div class="actions-row">
         <label v-if="code"
-          ><input type="checkbox" v-model="copy" /> Сохранить как новый
-          шаблон</label
+          ><input type="checkbox" v-model="copy" /> Сохранить как новое
+          бинго</label
         >
         <label v-if="copy"
           ><input type="checkbox" v-model="listed" /> Показывать на
@@ -655,8 +656,8 @@ if (props.imported) {
         >
         <input
           v-if="copy"
-          :aria-label="code ? 'Идентификатор копии' : 'Идентификатор шаблона'"
-          placeholder="Идентификатор шаблона (необязательно)"
+          :aria-label="code ? 'Идентификатор копии' : 'Идентификатор бинго'"
+          placeholder="Идентификатор бинго (необязательно)"
           maxlength="40"
           v-model.trim="newCode"
         />
@@ -665,7 +666,7 @@ if (props.imported) {
             busy
               ? "Сохраняем…"
               : !code
-                ? "Создать шаблон"
+                ? "Сохранить бинго"
                 : copy
                   ? "Создать копию"
                   : "Сохранить изменения"

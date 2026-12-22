@@ -135,7 +135,7 @@ async def template_owner(user: Organizer, code: str):
             text("SELECT 1 FROM templates WHERE code=:code AND owner_id=:uid"),
             {"code": code, "uid": user.id},
         ):
-            raise HTTPException(403, "Нет доступа к этому шаблону")
+            raise HTTPException(403, "Нет доступа к этому бинго")
 
 
 async def owner(user: Organizer, code: str):

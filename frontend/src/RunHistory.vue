@@ -73,7 +73,7 @@ async function askDelete(run: BingoRun) {
         date(run.started) +
         "\nАнкет · " +
         run.n +
-        "\n\nСессия, результаты и все фразы облака будут удалены без возможности восстановления. Шаблон и другие сессии сохранятся.",
+        "\n\nСессия, результаты и все фразы облака будут удалены без возможности восстановления. Бинго и другие сессии сохранятся.",
       action: "Удалить навсегда",
       danger: true,
     }))
@@ -98,7 +98,7 @@ async function askDelete(run: BingoRun) {
 <template>
   <section id="history">
     <div class="line">
-      <h3>История сессий · {{ runs.length }}</h3>
+      <h3>История · {{ runs.length }}</h3>
       <button
         v-if="runs.length"
         class="small"
@@ -142,7 +142,7 @@ async function askDelete(run: BingoRun) {
           >
         </p>
         <p>
-          Версия шаблона {{ active.revision }} · Анкет {{ active.n }} ·
+          Версия бинго {{ active.revision }} · Анкет {{ active.n }} ·
           {{ active.published ? "Итоги открыты" : "Итоги скрыты" }}
         </p>
         <div class="actions-row destinations bottom">

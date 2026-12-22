@@ -6,6 +6,7 @@ import example from "./event-template.json";
 
 const props = defineProps<{
   code?: string;
+  title?: string;
 }>();
 const emit = defineEmits<{ import: [data: Content] }>();
 const source = ref(""),
@@ -87,7 +88,7 @@ async function preview() {
       {{
         code
           ? "Заменить содержимое из JSON"
-          : "Импорт JSON и шаблон для ChatGPT"
+          : "Импорт JSON и промпт для ChatGPT"
       }}
     </summary>
     <p>
@@ -98,8 +99,8 @@ async function preview() {
     <fieldset :disabled="busy">
       <div class="chips">
         <button @click="copyPrompt">Скопировать промпт для ChatGPT</button>
-        <button @click="download('bingo-template.json', example)">
-          Скачать шаблон JSON
+        <button @click="download('bingo-example.json', example)">
+          Скачать пример JSON
         </button>
       </div>
       <p role="status" class="status">{{ message }}</p>
@@ -133,14 +134,14 @@ async function preview() {
         <button class="primary" :disabled="!source.trim()" @click="preview">
           {{
             code
-              ? "Открыть для замены «" + code + "»"
+              ? "Открыть для замены «" + title + "»"
               : "Проверить и открыть как новое"
           }}
         </button>
       </div>
       <p class="muted" v-if="code">
-        Замена шаблона не меняет ранее запущенные сессии. Перед сохранением
-        проверьте готовые фразы для облака, они показываются без модерации.
+        Изменения не затронут уже запущенные сессии. Перед сохранением проверьте
+        готовые фразы для облака, они показываются без модерации.
       </p>
     </fieldset>
   </details>

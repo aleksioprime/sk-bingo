@@ -51,16 +51,20 @@ function count(n: number, one: string, few: string, many: string) {
 <template>
   <div class="catalog">
     <div class="line heading">
-      <h1>Все бинго</h1>
-      <button class="small" @click="refresh" :disabled="loading">
-        {{ loading ? "Загрузка…" : "Обновить" }}
-      </button>
+      <h1>Мои бинго</h1>
+      <div class="actions-row">
+        <a class="create" href="/admin?new">Новое бинго</a>
+        <button class="small" @click="refresh" :disabled="loading">
+          {{ loading ? "Загрузка…" : "Обновить" }}
+        </button>
+      </div>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <div v-else-if="!loading && !entries.length" class="box">
-      <h2>Пока нет шаблонов</h2>
-      <p>Создайте шаблон с нуля или загрузите вопросы из JSON.</p>
-      <a href="/admin">Создать бинго</a>
+      <h2>Пока нет бинго</h2>
+      <p>
+        Нажмите «Новое бинго» или загрузите вопросы из JSON через «Управление».
+      </p>
     </div>
     <ul>
       <li
@@ -74,7 +78,7 @@ function count(n: number, one: string, few: string, many: string) {
               e.current
                 ? "Текущее бинго"
                 : e.state === "open"
-                  ? "Шаблон"
+                  ? "Доступно для запуска"
                   : "Запуск отключён"
             }}</strong>
             <span v-if="templateLabel(e.code)">#{{ e.code }}</span>
@@ -104,7 +108,7 @@ function count(n: number, one: string, few: string, many: string) {
                 e.active_count > 1 ? "Последняя сессия" : "Продолжить сессию"
               }}</a
             >
-            <a :href="'/settings/' + e.code + '#history'">История сессий</a>
+            <a :href="'/settings/' + e.code + '#history'">История</a>
             <a :href="'/settings/' + e.code">Настройки</a>
             <CopyTemplate :code="e.code" :title="e.title" />
           </div>
@@ -134,6 +138,19 @@ function count(n: number, one: string, few: string, many: string) {
 <style scoped>
 .heading {
   margin: clamp(12px, 3vw, 34px) 0 16px;
+}
+.create {
+  background: var(--p);
+  color: white;
+  border-radius: 14px;
+  padding: 12px 18px;
+  font-weight: bold;
+  text-decoration: none;
+}
+.create:hover,
+.create:focus-visible {
+  outline: 2px solid var(--p);
+  outline-offset: 3px;
 }
 h1 {
   color: inherit;

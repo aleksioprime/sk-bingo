@@ -72,7 +72,7 @@ async function exportJson(target: string) {
 }
 
 const states = [
-  { value: "open", text: "Доступен для запуска" },
+  { value: "open", text: "Доступно для запуска" },
   { value: "closed", text: "Запуск отключён" },
   { value: "archived", text: "В архиве" },
 ] as const;
@@ -92,10 +92,7 @@ async function update(path?: string, body?: object) {
     e.value = data.events[0];
     if (!e.value) return;
     document.title =
-      e.value.title +
-      " · " +
-      (manager ? "Настройки" : "Модерация") +
-      " · Бинго";
+      e.value.title + " · " + (manager ? "Настройки бинго" : "Модерация");
     if (first) {
       const historyLink = !!session.value || location.hash === "#history";
       if (new URLSearchParams(location.search).has("created"))
@@ -147,16 +144,16 @@ async function transfer(e: EventInfo) {
         text: u.display_name ? u.display_name + " · " + u.login : u.login,
       }));
     if (!owners.length) {
-      error.value = "Нет других активных организаторов для передачи шаблона.";
+      error.value = "Нет других активных организаторов для передачи бинго.";
       return;
     }
     next = await ask({
-      title: "Передать шаблон?",
+      title: "Передать бинго?",
       details:
-        "Выбранный организатор станет владельцем шаблона «" +
+        "Выбранный организатор станет владельцем бинго «" +
         e.title +
         "» и сможет изменять его и запускать сессии.",
-      action: "Передать шаблон",
+      action: "Передать бинго",
       owners,
     });
   } catch (err) {
@@ -199,6 +196,7 @@ update();
   <Editor
     v-else-if="editing && manager"
     :code="e.code"
+    :title="e.title"
     :imported="imported"
     @close="closeEditor"
     @saved="saved"
@@ -217,7 +215,7 @@ update();
       <p class="actions-row" v-if="user.is_admin">
         <span>Организатор · {{ e.owner }}</span>
         <button v-if="!e.runs.length" class="small" @click="transfer(e)">
-          Передать шаблон
+          Передать бинго
         </button>
       </p>
       <p v-if="e.current">
@@ -235,7 +233,7 @@ update();
         <ChoiceSelect
           class="state"
           v-model="e.state"
-          label="Статус шаблона"
+          label="Статус бинго"
           :options="states"
         />
         <label
@@ -263,7 +261,7 @@ update();
         </button>
       </div>
     </div>
-    <Exchange v-if="manager" :code="e.code" @import="edit" />
+    <Exchange v-if="manager" :code="e.code" :title="e.title" @import="edit" />
     <RunHistory
       :runs="e.runs"
       :manager="manager"

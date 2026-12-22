@@ -63,7 +63,7 @@ async function start() {
 </script>
 <template>
   <button class="primary start" :disabled="busy" @click="start">
-    {{ busy ? "Запускаем…" : active ? "Новая сессия" : "Запустить бинго" }}
+    {{ busy ? "Запускаем…" : active ? "Новая сессия" : "Запустить" }}
   </button>
   <p v-if="error" role="alert">{{ error }}</p>
 </template>

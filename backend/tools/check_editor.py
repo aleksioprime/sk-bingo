@@ -31,17 +31,17 @@ with sync_playwright() as pw:
     page.wait_for_url(base + "/settings/b-*")
     code = urlsplit(page.url).path.split("/")[-1]
     page.get_by_role("heading", name=title).wait_for()
-    status = page.get_by_role("combobox", name="Статус шаблона")
+    status = page.get_by_role("combobox", name="Статус бинго")
     status.click()
     page.keyboard.press("End")
     page.keyboard.press("Escape")
-    assert status.inner_text() == "Доступен для запуска"
+    assert status.inner_text() == "Доступно для запуска"
     status.click()
     page.get_by_role("option", name="Запуск отключён").click()
     assert status.inner_text() == "Запуск отключён"
     status.press("Home")
     page.keyboard.press("Enter")
-    assert status.inner_text() == "Доступен для запуска"
+    assert status.inner_text() == "Доступно для запуска"
     edit = page.get_by_text("Редактировать вопросы и карточки")
     edit.click()
     page.wait_for_selector("aside img")
@@ -54,7 +54,7 @@ with sync_playwright() as pw:
     exclude.click()
     page.get_by_role("option", name="Учитывать все ответы").click()
     assert exclude.inner_text() == "Учитывать все ответы"
-    page.get_by_role("link", name="Все бинго").click()
+    page.get_by_role("link", name="Мои бинго").click()
     page.get_by_role("dialog").get_by_text("Отмена").click()
     page.get_by_text("Оформление и финал").click()
     page.get_by_label("Полугодие и год").fill("2027")
@@ -80,7 +80,7 @@ with sync_playwright() as pw:
     ).raise_for_status()
     page.get_by_text("Обновить", exact=True).click()
     edit.click()
-    page.get_by_label("Сохранить как новый шаблон").check()
+    page.get_by_label("Сохранить как новое бинго").check()
     page.get_by_label("Идентификатор копии").fill(code + "-copy")
     page.get_by_text("Создать копию").click()
     page.get_by_text("Изменения сохранены · " + code + "-copy").wait_for()

@@ -20,7 +20,7 @@ def check(base):
             events = api.get("/api/admin").raise_for_status().json()["events"]
             runs = [r for event in events for r in event["runs"]]
             active = sum(r["state"] == "open" for r in runs)
-            print(f"Шаблонов {len(events)}, сессий {len(runs)}, открытых {active}")
+            print(f"Бинго {len(events)}, сессий {len(runs)}, открытых {active}")
             if active:
                 raise SystemExit("Отложите деплой до завершения открытых сессий")
         finally:

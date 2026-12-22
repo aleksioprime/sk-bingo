@@ -43,6 +43,7 @@ if (admin) document.title = "Управление · Бинго";
 if (settings) document.title = "Настройки · Бинго";
 const catalog =
   location.pathname === "/" || location.pathname === "/index.html";
+if (catalog) document.title = "Мои бинго · Бинго";
 const event = /^\/e\/[a-z0-9][a-z0-9-]{2,39}(?:\/(screen|results))?\/?$/.test(
   location.pathname,
 );
@@ -189,7 +190,7 @@ if (restricted) {
       <a v-if="joinPage" href="/login">Организаторам</a>
       <nav v-if="user && !screen" class="account" @click="navigate">
         <div class="links">
-          <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
+          <a v-if="!catalog && !user.moderator_for" href="/">Мои бинго</a>
           <a v-if="!admin" href="/admin">Управление</a>
           <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
         </div>
@@ -208,7 +209,7 @@ if (restricted) {
         >{{ status }}</span
       >
       <a v-if="data && !removed && (data.can_manage || user)" href="/"
-        >Все бинго</a
+        >Мои бинго</a
       >
       <nav v-if="data && !removed">
         <button

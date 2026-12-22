@@ -33,17 +33,17 @@ with sync_playwright() as pw:
     page.locator("input[type=file]").set_input_files(exported.value.path())
     click("Проверить и открыть как новое")
     page.wait_for_selector("aside img")
-    page.get_by_label("Идентификатор шаблона").fill(code)
-    click("Создать шаблон")
+    page.get_by_label("Идентификатор бинго").fill(code)
+    click("Сохранить бинго")
     page.get_by_text("Изменения сохранены · " + code).wait_for()
     with page.expect_download() as copied:
         click("Экспорт JSON")
     assert json.loads(copied.value.path().read_bytes()) == data
     page.locator("summary").first.click()
     with page.expect_download() as example:
-        click("Скачать шаблон JSON")
+        click("Скачать пример JSON")
     source.fill("```json\n" + example.value.path().read_text() + "\n```")
-    click("Открыть для замены «" + code + "»")
+    click("Открыть для замены «" + data["labels"]["heading"] + "»")
     page.wait_for_selector("aside img")
     click("Сохранить изменения")
     page.get_by_text("Изменения сохранены · " + code).wait_for()

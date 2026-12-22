@@ -22,8 +22,8 @@ with sync_playwright() as pw:
         page.get_by_role("button", name=name, exact=True).click()
 
     click("Войти")
-    click("Новое бинго с нуля")
-    page.get_by_label("Идентификатор шаблона").fill(code)
+    click("Новое бинго")
+    page.get_by_label("Идентификатор бинго").fill(code)
     page.locator("summary").last.click()
     click("+ Добавить общий вариант")
     click("+ Добавить вопрос")
@@ -50,7 +50,7 @@ with sync_playwright() as pw:
     page.get_by_role("dialog").get_by_role("button", name="Удалить раунд").click()
     click("раунд выше")
     page.wait_for_function("document.querySelector('aside img')?.naturalHeight===2136")
-    click("Создать шаблон")
+    click("Сохранить бинго")
     page.get_by_text("Изменения сохранены · " + code).wait_for()
     run = page.context.request.post(base + "/api/admin/" + code + "/runs", data={}).json()["code"]
     url = base + "/e/" + run

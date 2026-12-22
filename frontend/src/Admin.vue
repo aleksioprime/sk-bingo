@@ -63,6 +63,10 @@ function start(data?: Content) {
 function saved(code: string) {
   location.assign("/settings/" + code + "?created=1");
 }
+if (manager && new URLSearchParams(location.search).has("new")) {
+  start();
+  history.replaceState(null, "", "/admin");
+}
 update();
 </script>
 <template>
@@ -70,7 +74,7 @@ update();
     <h2>Управление бинго</h2>
     <div v-if="!editing" class="actions-row">
       <button v-if="manager" class="primary" @click="start()">
-        Новое бинго с нуля
+        Новое бинго
       </button>
       <button @click="update" :disabled="busy">Обновить</button>
     </div>
@@ -93,7 +97,7 @@ update();
           : "Пока нет бинго для модерации."
       }}
     </p>
-    <section v-if="list.length" aria-label="Шаблоны бинго">
+    <section v-if="list.length" aria-label="Список бинго">
       <div class="filters">
         <input
           type="search"
@@ -136,7 +140,7 @@ update();
           </div>
           <div class="actions-row">
             <a :href="'/settings/' + e.code + '#history'"
-              >{{ manager ? "История сессий" : "Модерация" }} ({{ e.runs }})</a
+              >{{ manager ? "История" : "Модерация" }} ({{ e.runs }})</a
             >
             <a
               v-if="manager"

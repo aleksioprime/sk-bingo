@@ -47,7 +47,7 @@ async def create(code, template: Content, listed, owner_id):
             },
         )
         if not created:
-            raise HTTPException(409, "Этот идентификатор шаблона уже используется")
+            raise HTTPException(409, "Этот идентификатор бинго уже используется")
         return {"code": created}
 
 
@@ -419,7 +419,7 @@ async def launch(code: str, data: Launch | None = None):
                     409, "Список сессий изменился. Обновите страницу перед запуском."
                 )
         if template.state != "open":
-            raise HTTPException(409, "Шаблон недоступен для запуска")
+            raise HTTPException(409, "Бинго недоступно для запуска")
         counts = Content.model_validate(template.content).counters()
         for _ in range(12):
             values = {
@@ -536,7 +536,7 @@ async def copy_template(code: str, data: CopyTemplate, user: Organizer):
             {"code": code, "uid": user.id, "admin": user.is_admin},
         )
     if source is None:
-        raise HTTPException(403, "Нет доступа к этому шаблону")
+        raise HTTPException(403, "Нет доступа к этому бинго")
     content = Content.model_validate(source)
     if data.heading is not None:
         content.labels.heading = data.heading
@@ -584,7 +584,7 @@ async def transfer(code: str, data: Transfer, user: User):
         if await conn.scalar(
             text("SELECT 1 FROM events WHERE template_code=:code LIMIT 1"), {"code": code}
         ):
-            raise HTTPException(409, "Передавать можно только шаблоны без истории сессий")
+            raise HTTPException(409, "Передавать можно только бинго без истории")
         await conn.execute(
             text("UPDATE templates SET owner_id=:uid WHERE code=:code"),
             {"uid": target, "code": code},
@@ -612,7 +612,7 @@ async def settings(code: str, data: Settings, user: Organizer):
             text("SELECT 1 FROM events WHERE template_code=:code AND state='open' LIMIT 1"),
             {"code": code},
         ):
-            raise HTTPException(409, "Сначала завершите открытые сессии этого шаблона")
+            raise HTTPException(409, "Сначала завершите открытые сессии этого бинго")
         if data.make_current:
             if not listed or data.state != "open":
                 raise HTTPException(409, "Текущим можно сделать только открытое бинго на главной.")

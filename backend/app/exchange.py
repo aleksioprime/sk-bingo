@@ -170,7 +170,7 @@ def decode_event(raw: bytes) -> Content:
             content = Content.model_validate(parsed)
         else:
             if type(parsed.get("version")) is not int or parsed["version"] != 1:
-                raise ValueError('Укажите "version": 1 и используйте структуру шаблона.')
+                raise ValueError('Укажите "version": 1 и используйте структуру примера JSON.')
             event = EventFile.model_validate(parsed)
             missing = Labels.model_fields.keys() - event.labels.model_fields_set
             if missing:

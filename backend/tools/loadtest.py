@@ -35,7 +35,7 @@ async def main(base: str, users: int, temporary: str | None):
         if temporary:
             before = await history()
             if before["state"] != "open" or any(run["state"] == "open" for run in before["runs"]):
-                raise RuntimeError("Нужен доступный шаблон без открытых сессий")
+                raise RuntimeError("Нужно доступное бинго без открытых сессий")
         else:
             created_template = (
                 (
