@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ask } from "./dialog";
 import { layout, options } from "./common";
 import { computed, ref, onUnmounted, watch } from "vue";
 import { storeToRefs } from "pinia";
@@ -13,6 +14,7 @@ import {
 } from "./common";
 import { blank, sessionFor } from "./session";
 import Portrait from "./Portrait.vue";
+import BingoBoard from "./BingoBoard.vue";
 import Intro from "./Intro.vue";
 const props = defineProps<{ data: Content; portrait: boolean }>();
 defineEmits(["cloud"]);
@@ -55,8 +57,16 @@ function pick(k: number) {
   s.value.a[step.value] = k;
   next();
 }
-function reset() {
-  if (confirm("Очистить карточки и личную запись?")) {
+async function reset() {
+  if (
+    await ask({
+      title: "Начать заново?",
+      details:
+        "Все ответы и личная запись в этой анкете будут удалены с устройства.",
+      action: "Очистить ответы",
+      danger: true,
+    })
+  ) {
     s.value = blank(total);
     go(-1);
   }
@@ -162,33 +172,11 @@ resume();
     <p class="muted">
       {{ data.labels.instructions }}
     </p>
-    <div
-      v-for="(round, l) in data.R"
-      :key="l"
-      class="row"
-      :style="{
-        ...colors(l),
-        '--cols': Math.min(4, round.q.length),
-        '--lines': Math.ceil(round.q.length / 4),
-      }"
-    >
-      <div class="label">
-        <span>{{ round.bonus ? "БОНУС" : "РАУНД " + num(l) }}</span>{{
-          round.title
-        }}
-      </div>
-      <button
-        v-for="(_, k) in round.q"
-        :key="k"
-        :class="{ done: s.a[starts[l] + k] != null }"
-        @click="go(starts[l] + k)"
-      >
-        <b
-          >{{ num(starts[l] + k)
-          }}{{ s.a[starts[l] + k] != null ? " ✓" : "" }}</b
-        >{{ data.short[starts[l] + k] }}
-      </button>
-    </div>
+    <BingoBoard
+      :data="data"
+      :marked="(index) => s.a[index] != null"
+      @pick="go"
+    />
     <div class="line foot">
       <small
         >{{ storage ? "Ответы сохранены в этом браузере. " : ""
@@ -258,8 +246,10 @@ resume();
     <template v-if="s.sent"
       ><p>{{ s.tag || "Без фразы" }}</p>
       <p>Анкета принята. Свои формулировки появятся после проверки.</p>
-      <button class="primary" @click="$emit('cloud')">Общее облако</button
-      ><button @click="go(summary)">Мои итоги</button></template
+      <div class="actions-row bottom">
+        <button class="primary" @click="$emit('cloud')">Общее облако</button
+        ><button @click="go(summary)">Мои итоги</button>
+      </div></template
     >
     <template v-else>
       <p>
@@ -292,22 +282,24 @@ resume();
         В общую картину попадут только ответы основных раундов и эта фраза.
         После отправки основные ответы зафиксированы.
       </p>
-      <button
-        class="primary"
-        @click="submit"
-        :disabled="busy || (!s.pending && data.state !== 'open')"
-      >
-        {{
-          busy
-            ? "Отправляем…"
-            : s.token
-              ? "Повторить отправку"
-              : "Отправить и увидеть портрет →"
-        }}
-      </button>
-      <button class="quiet" @click="go(summary)">
-        Посмотреть портрет до отправки
-      </button>
+      <div class="actions-row bottom">
+        <button
+          class="primary"
+          @click="submit"
+          :disabled="busy || (!s.pending && data.state !== 'open')"
+        >
+          {{
+            busy
+              ? "Отправляем…"
+              : s.token
+                ? "Повторить отправку"
+                : "Отправить и увидеть портрет →"
+          }}
+        </button>
+        <button class="quiet" @click="go(summary)">
+          Посмотреть портрет до отправки
+        </button>
+      </div>
     </template></template
   >
   <Portrait v-else :data="data" @back="go(total)" @cloud="$emit('cloud')" />

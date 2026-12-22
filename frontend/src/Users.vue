@@ -70,22 +70,24 @@ load();
   <form v-if="editing" class="box" @submit.prevent="load(true)">
     <fieldset :disabled="busy">
       <h3>{{ editing.id ? "Изменить пользователя" : "Новый пользователь" }}</h3>
-      <label
-        >Логин<input
-          required
-          v-model.trim="editing.login"
-          maxlength="40"
-          minlength="3"
-          autocapitalize="none"
-          autocomplete="off"
-          title="Укажите почту или логин от 3 до 40 знаков"
-      /></label>
-      <label
-        >Имя и фамилия<input
-          v-model.trim="editing.display_name"
-          maxlength="100"
-          autocomplete="off"
-      /></label>
+      <div class="identity-fields">
+        <label
+          >Логин<input
+            required
+            v-model.trim="editing.login"
+            maxlength="40"
+            minlength="3"
+            autocapitalize="none"
+            autocomplete="off"
+            title="Укажите почту или логин от 3 до 40 знаков"
+        /></label>
+        <label
+          >Имя и фамилия<input
+            v-model.trim="editing.display_name"
+            maxlength="100"
+            autocomplete="off"
+        /></label>
+      </div>
       <label v-if="editing.moderator_for"
         ><input type="checkbox" v-model="convert" /> Перевести модератора в
         организаторы с новым паролем</label
@@ -108,19 +110,21 @@ load();
             : ""
         }}</small
       >
-      <p v-if="!editing.moderator_for">
-        <label
-          ><input type="checkbox" v-model="editing.is_admin" />
-          Администратор</label
-        >
-      </p>
-      <p v-if="editing.id">
-        <label
-          ><input type="checkbox" v-model="editing.is_active" /> Вход
-          разрешён</label
-        >
-      </p>
-      <div class="line">
+      <div class="actions-row permissions">
+        <template v-if="!editing.moderator_for">
+          <label
+            ><input type="checkbox" v-model="editing.is_admin" />
+            Администратор</label
+          >
+        </template>
+        <template v-if="editing.id">
+          <label
+            ><input type="checkbox" v-model="editing.is_active" /> Вход
+            разрешён</label
+          >
+        </template>
+      </div>
+      <div class="actions-row">
         <button class="primary">
           {{ editing.id ? "Сохранить" : "Создать пользователя" }}
         </button>
@@ -161,3 +165,40 @@ load();
     <button v-else :disabled="busy" @click="edit(user)">Изменить</button>
   </div>
 </template>
+<style scoped>
+.identity-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+fieldset > h3 {
+  margin: 0 0 20px;
+}
+fieldset label {
+  display: block;
+  font-weight: bold;
+}
+fieldset label:has(input[type="checkbox"]) {
+  display: flex;
+  font-weight: normal;
+}
+fieldset > label {
+  margin-top: 16px;
+}
+fieldset input:not([type="checkbox"]) {
+  display: block;
+  margin: 7px 0 0;
+  font-weight: normal;
+}
+fieldset small {
+  display: block;
+  margin-top: 8px;
+}
+.permissions {
+  margin: 16px 0 20px;
+  gap: 8px 24px;
+}
+.box.line p {
+  margin: 6px 0 0;
+}
+</style>

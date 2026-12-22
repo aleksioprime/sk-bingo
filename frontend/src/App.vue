@@ -10,6 +10,8 @@ import {
   type User,
 } from "./common";
 import { useLive } from "./live";
+import { beforeLeave } from "./dialog";
+import ActionDialog from "./ActionDialog.vue";
 import Play from "./Play.vue";
 import Results from "./Results.vue";
 import Screen from "./Screen.vue";
@@ -89,7 +91,22 @@ function clear() {
   error.value = "";
   document.title = "СК Бинго";
 }
+async function navigate(event: MouseEvent) {
+  if (
+    !beforeLeave.value ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.metaKey ||
+    event.altKey
+  )
+    return;
+  const link = (event.target as Element).closest("a");
+  if (!link) return;
+  event.preventDefault();
+  if (await beforeLeave.value()) location.assign(link.href);
+}
 async function logout() {
+  if (beforeLeave.value && !(await beforeLeave.value())) return;
   try {
     await request("/api/logout", {});
     clear();
@@ -112,18 +129,23 @@ if (restricted) {
 } else if (event) loadEvent();
 </script>
 <template>
+  <ActionDialog />
   <main>
     <header>
       <img src="/logo.png" alt="Международная гимназия Сколково" />
       <a v-if="joinPage" href="/login">Организаторам</a>
-      <nav v-if="user && !screen" class="account">
-        <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
-        <a v-if="!admin" href="/admin">Управление</a>
-        <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
-        <a href="/profile" title="Сменить пароль">{{
-          user.display_name || user.login
-        }}</a>
-        <button class="small" @click="logout">Выйти</button>
+      <nav v-if="user && !screen" class="account" @click="navigate">
+        <div class="links">
+          <a v-if="!catalog && !user.moderator_for" href="/">Все бинго</a>
+          <a v-if="!admin" href="/admin">Управление</a>
+          <a v-if="user.is_admin && !users" href="/users">Пользователи</a>
+        </div>
+        <div class="identity">
+          <a href="/profile" title="Сменить пароль">{{
+            user.display_name || user.login
+          }}</a>
+          <button class="small" @click="logout">Выйти</button>
+        </div>
       </nav>
       <span
         v-if="data"
@@ -227,9 +249,45 @@ if (restricted) {
 }
 
 .account {
-  gap: 16px;
+  gap: 12px 24px;
   font-weight: bold;
   font-size: 16px;
+}
+.links,
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 12px 18px;
+  flex-wrap: wrap;
+}
+.identity {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.identity button {
+  flex: none;
+}
+.identity a {
+  min-width: 0;
+}
+@media (max-width: 980px) {
+  .account {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 600px) {
+  .links {
+    gap: 10px 14px;
+  }
+  .account {
+    font-size: 15px;
+    gap: 10px;
+  }
+  .identity {
+    width: 100%;
+    justify-content: space-between;
+  }
 }
 .account a {
   text-decoration: none;

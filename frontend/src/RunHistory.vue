@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, computed, nextTick } from "vue";
+import { ask, confirmEnd } from "./dialog";
+import { ref, watch, computed } from "vue";
 import { request, type BingoRun } from "./common";
 const props = defineProps<{
   runs: BingoRun[];
@@ -18,8 +19,6 @@ const active = computed(
 const error = ref(""),
   busy = ref(false);
 const queue = ref<Entry[]>([]);
-const dialog = ref<HTMLDialogElement>();
-const pending = ref<BingoRun>();
 const notice = ref("");
 const time = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "short",
@@ -59,25 +58,27 @@ async function change(path: string, body: object, moderation = false) {
   }
 }
 async function end(r: BingoRun) {
-  if (
-    confirm(
-      "Завершить сессию " +
-        r.join_code +
-        "? Приём анкет прекратится. Результаты останутся в истории.",
-    )
-  )
+  if (await confirmEnd(r.join_code))
     await change("/api/runs/" + r.code, { end: true });
 }
 async function askDelete(run: BingoRun) {
   if (busy.value) return;
   notice.value = error.value = "";
-  pending.value = run;
-  await nextTick();
-  dialog.value?.showModal();
-}
-async function deleteRun() {
-  const run = pending.value;
-  if (!run || busy.value) return;
+  if (
+    !(await ask({
+      title: "Удалить сессию " + run.join_code + "?",
+      details:
+        run.title +
+        "\nНачало · " +
+        date(run.started) +
+        "\nАнкет · " +
+        run.n +
+        "\n\nСессия, результаты и все фразы облака будут удалены без возможности восстановления. Шаблон и другие сессии сохранятся.",
+      action: "Удалить навсегда",
+      danger: true,
+    }))
+  )
+    return;
   busy.value = true;
   error.value = "";
   try {
@@ -91,7 +92,6 @@ async function deleteRun() {
     error.value = (e as Error).message;
   } finally {
     busy.value = false;
-    dialog.value?.close();
   }
 }
 </script>
@@ -145,7 +145,7 @@ async function deleteRun() {
           Версия шаблона {{ active.revision }} · Анкет {{ active.n }} ·
           {{ active.published ? "Итоги открыты" : "Итоги скрыты" }}
         </p>
-        <div class="line bottom">
+        <div class="actions-row destinations bottom">
           <a
             v-if="active.state === 'open'"
             :href="'/e/' + active.code"
@@ -160,7 +160,7 @@ async function deleteRun() {
           >
           <a :href="'/e/' + active.code + '/results'" target="_blank">Итоги</a>
         </div>
-        <div v-if="manager" class="line bottom">
+        <div v-if="manager" class="actions-row bottom">
           <button
             @click="
               change('/api/runs/' + active.code, {
@@ -189,59 +189,34 @@ async function deleteRun() {
       <h3>Фразы на проверке · {{ queue.length }}</h3>
       <div class="line box" v-for="item in queue" :key="item.phrase">
         <b>{{ item.phrase }} × {{ item.amount }}</b>
-        <button
-          v-for="approve in [true, false]"
-          :key="String(approve)"
-          :class="{ primary: approve }"
-          @click="
-            change(
-              '/api/admin/' + active.code + '/queue',
-              { phrase: item.phrase, approve },
-              true,
-            )
-          "
-        >
-          {{ approve ? "В облако" : "Пропустить" }}
-        </button>
+        <div class="actions-row">
+          <button
+            v-for="approve in [true, false]"
+            :key="String(approve)"
+            :class="{ primary: approve }"
+            @click="
+              change(
+                '/api/admin/' + active.code + '/queue',
+                { phrase: item.phrase, approve },
+                true,
+              )
+            "
+          >
+            {{ approve ? "В облако" : "Пропустить" }}
+          </button>
+        </div>
       </div>
     </fieldset>
     <p v-if="error" role="alert" class="warn">{{ error }}</p>
-    <dialog
-      ref="dialog"
-      aria-labelledby="delete-title"
-      aria-describedby="delete-details"
-      @cancel="busy && $event.preventDefault()"
-      @close="pending = undefined"
-    >
-      <template v-if="pending">
-        <h3 id="delete-title">Удалить сессию {{ pending.join_code }}?</h3>
-        <div id="delete-details">
-          <p>
-            <b>{{ pending.title }}</b>
-          </p>
-          <p>
-            Начало · {{ date(pending.started) }}<br />Анкет · {{ pending.n }}
-          </p>
-          <p>
-            Сессия, результаты и все фразы облака будут удалены без возможности
-            восстановления. Шаблон и другие сессии сохранятся.
-          </p>
-        </div>
-        <div class="line bottom">
-          <button autofocus :disabled="busy" @click="dialog?.close()">
-            Отмена
-          </button>
-          <button class="primary remove" :disabled="busy" @click="deleteRun">
-            {{ busy ? "Удаляем…" : "Удалить навсегда" }}
-          </button>
-        </div>
-      </template>
-    </dialog>
   </section>
 </template>
 <style scoped>
 section {
   margin: 28px 0;
+}
+.destinations {
+  gap: 12px 24px;
+  text-underline-offset: 4px;
 }
 .history-list {
   max-height: 300px;
@@ -264,25 +239,5 @@ section {
 }
 .finish {
   color: #982048;
-}
-dialog {
-  color: inherit;
-  border: none;
-  border-radius: 22px;
-  padding: clamp(18px, 4vw, 32px);
-  width: min(460px, 92vw);
-  max-width: 92vw;
-  overflow-wrap: anywhere;
-}
-dialog::backdrop {
-  background: #28174199;
-}
-.remove {
-  --c: #a61940;
-}
-@media (max-width: 440px) {
-  dialog button {
-    width: 100%;
-  }
 }
 </style>

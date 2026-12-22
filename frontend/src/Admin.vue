@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, nextTick } from "vue";
+import { ask } from "./dialog";
+import ChoiceSelect from "./ChoiceSelect.vue";
+import { ref, nextTick, computed } from "vue";
 import RunHistory from "./RunHistory.vue";
 import Launch from "./Launch.vue";
 import Editor from "./Editor.vue";
@@ -66,6 +68,23 @@ const list = ref<EventInfo[]>([]),
   newCode = ref(""),
   newListed = ref(true),
   busy = ref(false);
+const templates = computed(() =>
+  list.value.map((e) => ({
+    value: e.code,
+    text:
+      (e.current ? "Текущее · " : e.state === "archived" ? "Архив · " : "") +
+      e.title +
+      " · " +
+      e.code +
+      " · Сессий " +
+      e.runs.length,
+  })),
+);
+const states = [
+  { value: "open", text: "Доступен для запуска" },
+  { value: "closed", text: "Запуск отключён" },
+  { value: "archived", text: "В архиве" },
+] as const;
 async function update(path?: string, body?: object) {
   if (busy.value) return;
   notice.value = "";
@@ -114,17 +133,37 @@ async function save(row: EventInfo, makeCurrent?: boolean) {
       : "Настройки сохранены";
 }
 async function transfer(e: EventInfo) {
-  const next = prompt(
-    "Введите логин нового владельца шаблона «" + e.title + "»",
-  )
-    ?.trim()
-    .toLowerCase();
-  if (
-    !next ||
-    next === e.owner ||
-    !confirm("Передать шаблон «" + e.title + "» пользователю " + next + "?")
-  )
-    return;
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
+  let next;
+  try {
+    const users = await request<User[]>("/api/users");
+    const owners = users
+      .filter((u) => u.is_active && !u.moderator_for && u.login !== e.owner)
+      .map((u) => ({
+        value: u.login,
+        text: u.display_name ? u.display_name + " · " + u.login : u.login,
+      }));
+    if (!owners.length) {
+      error.value = "Нет других активных организаторов для передачи шаблона.";
+      return;
+    }
+    next = await ask({
+      title: "Передать шаблон?",
+      details:
+        "Выбранный организатор станет владельцем шаблона «" +
+        e.title +
+        "» и сможет изменять его и запускать сессии.",
+      action: "Передать шаблон",
+      owners,
+    });
+  } catch (err) {
+    error.value = (err as Error).message;
+  } finally {
+    busy.value = false;
+  }
+  if (!next) return;
   await update("/" + e.code + "/owner", {
     owner: next,
     expected_owner: e.owner,
@@ -147,7 +186,25 @@ function windowTop() {
 update();
 </script>
 <template>
-  <h2>Управление бинго</h2>
+  <div class="line intro admin-title">
+    <h2>Управление бинго</h2>
+    <div v-if="!editing" class="actions-row">
+      <button
+        class="primary"
+        v-if="manager"
+        :disabled="busy"
+        @click="
+          editing = { code: '' };
+          notice = '';
+          error = '';
+          windowTop();
+        "
+      >
+        Новое бинго с нуля
+      </button>
+      <button @click="update()" :disabled="busy">Обновить</button>
+    </div>
+  </div>
   <Editor
     v-if="editing && manager"
     :code="editing.code"
@@ -158,21 +215,6 @@ update();
   <template v-else>
     <p v-if="notice" role="status" class="status">{{ notice }}</p>
     <fieldset :disabled="busy">
-      <div class="line">
-        <button @click="update()">Обновить</button>
-      </div>
-      <button
-        class="primary bottom"
-        v-if="manager"
-        @click="
-          editing = { code: '' };
-          notice = '';
-          error = '';
-          windowTop();
-        "
-      >
-        Новое бинго с нуля
-      </button>
       <Exchange
         v-if="manager"
         :code="code"
@@ -181,7 +223,7 @@ update();
       />
       <form
         v-if="manager && list.some((e) => e.code === 'demo')"
-        class="box"
+        class="box create-template"
         @submit.prevent="
           update('/', { code: newCode || undefined, listed: newListed })
         "
@@ -198,33 +240,30 @@ update();
         >
         <button class="primary">Создать по шаблону репетиции</button>
       </form>
-      <label v-if="list.length"
-        >Шаблон бинго
-        <select v-model="code" @change="update()">
-          <option v-for="e in list" :key="e.code" :value="e.code">
-            {{
-              e.current
-                ? "Текущее · "
-                : e.state === "archived"
-                  ? "Архив · "
-                  : ""
-            }}{{ e.title }} · {{ e.code }} · Сессий {{ e.runs.length }}
-          </option>
-        </select></label
-      >
+      <div v-if="list.length" class="template-select">
+        <b>Шаблон бинго</b>
+        <ChoiceSelect
+          v-model="code"
+          label="Шаблон бинго"
+          :options="templates"
+          @change="update()"
+        />
+      </div>
       <div
         v-for="e in list.filter((x) => x.code === code)"
         :key="e.code"
         class="box"
       >
-        <h3>{{ e.title }}</h3>
-        <Launch
-          v-if="manager && e.state === 'open'"
-          :code="e.code"
-          :active="e.runs.filter((r) => r.state === 'open').length"
-        />
-        <p v-if="user.is_admin">
-          Организатор · {{ e.owner }}
+        <div class="line template-title">
+          <h3>{{ e.title }}</h3>
+          <Launch
+            v-if="manager && e.state === 'open'"
+            :code="e.code"
+            :active="e.runs.filter((r) => r.state === 'open').length"
+          />
+        </div>
+        <p class="actions-row" v-if="user.is_admin">
+          <span>Организатор · {{ e.owner }}</span>
           <button v-if="!e.runs.length" class="small" @click="transfer(e)">
             Передать шаблон
           </button>
@@ -233,27 +272,27 @@ update();
           <b>Текущее бинго</b> ·
           {{ e.pinned ? "закреплено первым" : "выбрано автоматически" }}
         </p>
-        <button
-          class="primary bottom"
-          v-if="manager"
-          @click="
-            notice = '';
-            error = '';
-            editing = e;
-            windowTop();
-          "
-        >
-          Редактировать вопросы и карточки
-        </button>
-        <button class="bottom" v-if="manager" @click="exportJson(e.code)">
-          Экспорт JSON
-        </button>
-        <div class="line bottom" v-if="manager">
-          <select v-model="e.state" aria-label="Статус шаблона">
-            <option value="open">Доступен для запуска</option>
-            <option value="closed">Запуск отключён</option>
-            <option value="archived">В архиве</option>
-          </select>
+        <div class="actions-row bottom" v-if="manager">
+          <button
+            class="primary"
+            @click="
+              notice = '';
+              error = '';
+              editing = e;
+              windowTop();
+            "
+          >
+            Редактировать вопросы и карточки
+          </button>
+          <button @click="exportJson(e.code)">Экспорт JSON</button>
+        </div>
+        <div class="actions-row settings" v-if="manager">
+          <ChoiceSelect
+            class="state"
+            v-model="e.state"
+            label="Статус шаблона"
+            :options="states"
+          />
           <label
             ><input type="checkbox" v-model="e.published" /> Открывать итоги в
             новых сессиях</label
@@ -262,6 +301,8 @@ update();
             ><input type="checkbox" v-model="e.listed" /> Показывать на
             главной</label
           >
+        </div>
+        <div v-if="manager" class="actions-row bottom">
           <button class="primary" @click="save(e)">Сохранить</button>
           <button
             v-if="e.state === 'open' && e.listed"
@@ -289,3 +330,72 @@ update();
   ></template>
   <p role="alert" class="warn">{{ error }}</p>
 </template>
+<style scoped>
+.admin-title {
+  margin-bottom: 0;
+}
+.admin-title + fieldset > .exchange {
+  margin-top: 16px;
+}
+
+.create-template,
+.template-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 22px;
+}
+.create-template > label:first-child {
+  flex: 1 1 370px;
+  min-width: 0;
+}
+.create-template input:not([type="checkbox"]) {
+  display: block;
+  margin: 8px 0 0;
+}
+.create-template > button,
+.create-template > label:nth-child(2) {
+  align-self: end;
+}
+.create-template > label:nth-child(2) {
+  min-height: 49px;
+}
+.template-select {
+  margin: 28px 0 18px;
+  gap: 10px 18px;
+}
+.template-select :deep(.choice) {
+  flex: 1 1 425px;
+}
+.template-title h3 {
+  margin: 0;
+}
+.template-title {
+  margin-bottom: 16px;
+}
+.settings {
+  border-top: 1px solid #dcd0f2;
+  margin-top: 24px;
+  padding-top: 22px;
+  column-gap: 24px;
+}
+.settings :deep(.state) {
+  width: auto;
+  min-width: min(255px, 100%);
+}
+@media (max-width: 740px) {
+  .create-template {
+    gap: 14px;
+  }
+  .create-template > label:first-child {
+    flex-basis: 100%;
+  }
+  .create-template > label:nth-child(2) {
+    min-height: 0;
+    align-self: center;
+  }
+  .settings :deep(.state) {
+    width: 100%;
+  }
+}
+</style>

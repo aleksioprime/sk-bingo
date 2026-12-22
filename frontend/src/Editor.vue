@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ask, beforeLeave } from "./dialog";
+import ChoiceSelect from "./ChoiceSelect.vue";
 import { computed, onUnmounted, ref, watch } from "vue";
 import MoveControls from "./MoveControls.vue";
 import {
@@ -14,6 +16,15 @@ import {
 import { startOf, colors, num, options, request, type Content } from "./common";
 import { cardPNG } from "./portrait";
 
+const priorities = computed(() => {
+  const items: { value: Content["R"][number]["priority"]; text: string }[] = [
+    { value: "first", text: "Сначала первые варианты" },
+    { value: "last", text: "Сначала последние варианты" },
+  ];
+  if (round.value.priority === "winter")
+    items.push({ value: "winter", text: "По правилам зимнего педсовета" });
+  return items;
+});
 const props = defineProps<{
   code: string;
   imported?: Content;
@@ -49,49 +60,77 @@ const cardFields = {
   fallbackTitle: "Заголовок без фразы",
   fallbackText: "Текст без фразы",
 };
-const custom = computed({
-  get: () => !!round.value.custom[k.value],
-  set: (yes: boolean) => {
+const custom = computed(() => !!round.value.custom[k.value]);
+async function toggleCustom(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const yes = input.checked;
+  if (!yes) {
+    input.checked = true;
     if (
-      yes ||
-      confirm(
-        "Вернуть общие варианты? Тексты карточки сохранятся только для совпадающих ответов.",
-      )
-    ) {
-      setCustom(data.value!, j.value, k.value, yes);
-      v.value = 0;
-    } else checkbox.value++;
-  },
-});
-const checkbox = ref(0);
-function roundAction(to: number | null) {
+      !(await ask({
+        title: "Вернуть общие варианты?",
+        details: "Тексты карточки сохранятся только для совпадающих ответов.",
+        action: "Вернуть общие",
+        danger: true,
+      }))
+    )
+      return;
+  }
+  setCustom(data.value!, j.value, k.value, yes);
+  v.value = 0;
+}
+async function roundAction(to: number | null) {
   const d = data.value!;
   if (
     to === null &&
-    !confirm("Удалить раунд со всеми вопросами и текстами карточек?")
+    !(await ask({
+      title: "Удалить раунд " + num(j.value) + "?",
+      details:
+        "Вместе с раундом «" +
+        round.value.title +
+        "» будут удалены все его вопросы и тексты карточек.",
+      action: "Удалить раунд",
+      danger: true,
+    }))
   )
     return;
   changeRound(d, j.value, to);
   selectRound(to ?? Math.min(j.value, d.R.length - 1));
 }
-function questionAction(to: number | null) {
+async function questionAction(to: number | null) {
   if (
     to === null &&
-    !confirm("Удалить вопрос вместе с вариантами и текстами карточки?")
+    !(await ask({
+      title: "Удалить вопрос " + num(index.value) + "?",
+      details:
+        "Вопрос «" +
+        data.value!.short[index.value] +
+        "» будет удалён вместе с вариантами и текстами карточки.",
+      action: "Удалить вопрос",
+      danger: true,
+    }))
   )
     return;
   changeQuestion(data.value!, j.value, k.value, to);
   k.value = to ?? Math.min(k.value, round.value.q.length - 1);
   v.value = 0;
 }
-function optionAction(local: number | null, m: number, action: OptionAction) {
+async function optionAction(
+  local: number | null,
+  m: number,
+  action: OptionAction,
+) {
   if (
     action === "remove" &&
-    !confirm(
-      local === null
-        ? "Удалить вариант и связанные тексты карточек во всех вопросах с общими вариантами?"
-        : "Удалить вариант и его текст для карточки?",
-    )
+    !(await ask({
+      title: "Удалить вариант " + (m + 1) + "?",
+      details:
+        local === null
+          ? "Вариант и связанные тексты карточек будут удалены во всех вопросах с общими вариантами."
+          : "Вместе с вариантом будет удалён его текст для карточки.",
+      action: "Удалить вариант",
+      danger: true,
+    }))
   )
     return;
   changeOption(data.value!, j.value, local, m, action);
@@ -146,13 +185,28 @@ function unload(e: BeforeUnloadEvent) {
     e.returnValue = true;
   }
 }
+beforeLeave.value = async () => {
+  if (!dirty.value) return true;
+  if (!(await discard())) return false;
+  window.removeEventListener("beforeunload", unload);
+  return true;
+};
 window.addEventListener("beforeunload", unload);
 onUnmounted(() => {
+  beforeLeave.value = undefined;
   clearTimeout(timer);
   window.removeEventListener("beforeunload", unload);
 });
-function close() {
-  if (!dirty.value || confirm("Выйти без сохранения изменений?")) emit("close");
+async function close() {
+  if (!dirty.value || (await discard())) emit("close");
+}
+function discard() {
+  return ask({
+    title: "Выйти без сохранения?",
+    details: "Изменения в редакторе будут потеряны.",
+    action: "Выйти без сохранения",
+    danger: true,
+  });
 }
 function selectRound(l: number) {
   j.value = l;
@@ -249,7 +303,7 @@ if (props.imported) {
     .catch((e) => (error.value = e.message));
 </script>
 <template>
-  <div class="line bottom">
+  <div class="line">
     <h3>{{ code ? "Редактор · " + code : "Новое бинго" }}</h3>
     <button @click="close" :disabled="busy">Отмена</button>
   </div>
@@ -420,31 +474,31 @@ if (props.imported) {
             >Текст вопроса<textarea v-model="round.q[k]" maxlength="500" />
           </label>
           <label
-            ><input type="checkbox" :key="checkbox" v-model="custom" /> Свои
-            варианты ответов для этого вопроса</label
+            ><input type="checkbox" :checked="custom" @change="toggleCustom" />
+            Свои варианты ответов для этого вопроса</label
           >
           <p class="muted" v-if="!custom">
             Используются общие варианты раунда. Их можно изменить выше.
           </p>
-          <label v-if="!round.bonus"
-            >Исключить из расчёта процентов
-            <select v-model="round.excluded[k]">
-              <option :value="null">Учитывать все ответы</option>
-              <option v-for="(answer, m) in opts" :key="m" :value="m">
-                {{ answer }}
-              </option>
-            </select></label
-          >
-          <label
-            >Приоритет примеров во всём раунде
-            <select v-model="round.priority">
-              <option value="first">Сначала первые варианты</option>
-              <option value="last">Сначала последние варианты</option>
-              <option v-if="round.priority === 'winter'" value="winter">
-                По правилам зимнего педсовета
-              </option>
-            </select></label
-          >
+          <div v-if="!round.bonus" class="field">
+            Исключить из расчёта процентов
+            <ChoiceSelect
+              label="Исключить из расчёта процентов"
+              v-model="round.excluded[k]"
+              :options="[
+                { value: null, text: 'Учитывать все ответы' },
+                ...opts.map((text, value) => ({ text, value })),
+              ]"
+            />
+          </div>
+          <div class="field">
+            Приоритет примеров во всём раунде
+            <ChoiceSelect
+              label="Приоритет примеров во всём раунде"
+              v-model="round.priority"
+              :options="priorities"
+            />
+          </div>
           <p class="muted" v-if="round.priority === 'winter'">
             В этом раунде четвёртый вариант означает отказ от практики. На
             карточке он показывается один раз и только при отсутствии
@@ -462,22 +516,22 @@ if (props.imported) {
             :class="{ selected: v === m }"
             @focusin="v = m"
           >
-            <div class="line">
+            <div class="actions-row option-actions">
               <b>{{ m + 1 }} · {{ opt }}</b
               ><button class="small" :aria-pressed="v === m" @click="v = m">
                 {{ v === m ? "На примере" : "Показать" }}
               </button>
+              <MoveControls
+                v-if="custom"
+                :index="m"
+                :count="opts.length"
+                :minimum="2"
+                :label="'вариант ' + (m + 1)"
+                @up="optionAction(k, m, 'up')"
+                @down="optionAction(k, m, 'down')"
+                @remove="optionAction(k, m, 'remove')"
+              />
             </div>
-            <MoveControls
-              v-if="custom"
-              :index="m"
-              :count="opts.length"
-              :minimum="2"
-              :label="'вариант ' + (m + 1)"
-              @up="optionAction(k, m, 'up')"
-              @down="optionAction(k, m, 'down')"
-              @remove="optionAction(k, m, 'remove')"
-            />
             <label v-if="round.custom[k]"
               >Вариант {{ m + 1
               }}<input v-model="round.custom[k]![m]" maxlength="120"
@@ -573,7 +627,7 @@ if (props.imported) {
     </div>
     <div class="actions">
       <p class="warn" role="alert" v-if="error">{{ error }}</p>
-      <div class="line">
+      <div class="actions-row">
         <label v-if="code"
           ><input type="checkbox" v-model="copy" /> Сохранить как новый
           шаблон</label
@@ -616,11 +670,48 @@ if (props.imported) {
   flex: 1;
   min-width: 125px;
 }
-.editor select {
-  display: block;
-  width: 100%;
-  margin: 6px 0 15px;
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 18px 0;
+  font-weight: bold;
+  color: var(--c);
+  font-size: 15px;
 }
+.option-actions {
+  margin-bottom: 14px;
+}
+.option-actions b {
+  margin-right: auto;
+}
+.editor label:has(> input[type="checkbox"]) {
+  display: flex;
+}
+.editor label + label {
+  margin-top: 8px;
+}
+.editor .line + label,
+.settings details:first-of-type {
+  margin-top: 10px;
+}
+.editor input:not([type="checkbox"]),
+.editor textarea {
+  display: block;
+}
+.seed input {
+  min-width: 0;
+}
+.seed + button {
+  margin-top: 10px;
+}
+.actions .actions-row {
+  column-gap: 20px;
+}
+.actions button {
+  margin-left: auto;
+}
+
 .chips {
   margin-top: 12px;
 }

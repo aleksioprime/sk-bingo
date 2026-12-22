@@ -267,7 +267,12 @@ h2 {
   }
 }
 @media (max-width: 520px) {
-  .actions a,
+  .actions a {
+    text-align: center;
+    flex: 1 0 auto;
+    padding-inline: 8px;
+  }
+  .actions .project,
   .actions :deep(.start) {
     text-align: center;
     width: 100%;

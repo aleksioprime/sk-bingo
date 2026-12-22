@@ -50,8 +50,8 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
         page.locator(".current .project").click()
         page.wait_for_selector(".qr")
         assert page.url == first and page.locator(".join-code").inner_text() == number
-        page.on("dialog", lambda d: d.accept())
         page.get_by_text("Завершить сессию", exact=True).click()
+        page.get_by_role("dialog").get_by_role("button", name="Завершить сессию").click()
         page.get_by_text("Сессия завершена", exact=True).wait_for()
         page.get_by_role("link", name="Все бинго").click()
         page.locator(".current .start").click()
@@ -62,6 +62,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
         assert page.locator(".history-list button").count() == 2
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         page.get_by_text("Завершить сессию", exact=True).click()
+        page.get_by_role("dialog").get_by_role("button", name="Завершить сессию").click()
         page.locator(".history-list button").filter(has_text="Идёт").wait_for(state="detached")
         print("Directory, selection, independent sessions, resume, history and closing verified")
     finally:

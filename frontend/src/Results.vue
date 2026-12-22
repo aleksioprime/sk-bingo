@@ -125,7 +125,7 @@ function csv() {
           >Здесь появятся первые фразы участников.</span
         >
       </div>
-      <div class="line">
+      <div class="actions-row">
         <button class="primary" @click="$emit('go', 'Итоги')">
           Итоги раундов</button
         ><button
@@ -185,7 +185,7 @@ function csv() {
           >
           <p>{{ data.hints[j] }}</p>
         </div>
-        <div class="line">
+        <div class="actions-row bottom">
           <button
             @click="idx = (idx + questions.length - 1) % questions.length"
           >

@@ -28,7 +28,7 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     api.post("/api/runs/" + first["code"], json={"end": True}).raise_for_status()
     page.goto(base + "/admin?session=" + first["code"] + "#history")
     history = page.locator("#history")
-    dialog = history.get_by_role("dialog")
+    dialog = page.get_by_role("dialog")
     remove = history.get_by_role("button", name="Удалить сессию")
     remove.click()
     dialog.get_by_text("Удалить сессию " + first["join_code"] + "?").wait_for()
@@ -52,8 +52,8 @@ with httpx.Client(base_url=base, trust_env=False) as api, sync_playwright() as p
     page.reload()
     history.get_by_text("Завершить сессию", exact=True).wait_for()
     assert history.locator(".history-list button").count() == 1
-    page.on("dialog", lambda d: d.accept())
     history.get_by_text("Завершить сессию", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="Завершить сессию").click()
     remove.click()
     dialog.get_by_text("Удалить навсегда").click()
     history.get_by_text("Сессий пока нет.", exact=False).wait_for()

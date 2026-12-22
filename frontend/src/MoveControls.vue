@@ -3,7 +3,7 @@ defineProps<{ index: number; count: number; label: string; minimum: number }>();
 defineEmits<{ up: []; down: []; remove: [] }>();
 </script>
 <template>
-  <div class="line controls">
+  <div class="actions-row controls">
     <button
       class="small"
       :disabled="index === 0"
@@ -34,10 +34,11 @@ defineEmits<{ up: []; down: []; remove: [] }>();
 </template>
 <style scoped>
 .controls {
-  gap: 4px;
+  gap: 7px;
 }
 .controls button {
-  padding: 9px 12px;
+  padding: 10px 12px;
+  min-width: 40px;
 }
 .remove {
   color: #94153e;

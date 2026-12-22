@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ask } from "./dialog";
 import { ref } from "vue";
 import { request, HttpError, randomId } from "./common";
 const props = defineProps<{ code: string; active: number }>();
@@ -27,9 +28,12 @@ async function start() {
   if (
     !pending &&
     props.active &&
-    !confirm(
-      "У этого бинго уже есть открытая сессия. Запустить ещё одну с отдельным кодом и результатами?",
-    )
+    !(await ask({
+      title: "Запустить ещё одну сессию?",
+      details:
+        "У этого бинго уже есть открытая сессия. У новой сессии будут отдельный код, QR-код и результаты.",
+      action: "Запустить сессию",
+    }))
   )
     return;
   busy.value = true;

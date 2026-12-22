@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChoiceSelect from "./ChoiceSelect.vue";
 import { layout, options as answerLabels } from "./common";
 import { computed, ref } from "vue";
 import { stories, cardPNG } from "./portrait";
@@ -59,25 +60,27 @@ const png = computed(() =>
         ><input type="checkbox" style="width: auto" v-model="s.hideBonus" />
         Скрыть бонус</label
       >
-      <label
+      <div
         v-for="(t, j) in data.themes"
         :key="j"
         class="picker"
         :style="colors(j)"
-        >{{ t }}
-        <select
-          :aria-label="t"
-          :value="lines[j].i"
-          @change="
-            s.choice[j] = Number(($event.target as HTMLSelectElement).value)
-          "
-          :disabled="options[j].length < 2"
-        >
-          <option v-for="o in options[j]" :key="o.i" :value="o.i">
-            {{ o.i < 0 ? "Итог раунда" : num(o.i) + " · " + data.short[o.i] }}
-          </option>
-        </select></label
       >
+        {{ t }}
+        <ChoiceSelect
+          :label="t"
+          :model-value="lines[j].i"
+          :disabled="options[j].length < 2"
+          :options="
+            options[j].map((o) => ({
+              value: o.i,
+              text:
+                o.i < 0 ? 'Итог раунда' : num(o.i) + ' · ' + data.short[o.i],
+            }))
+          "
+          @update:model-value="s.choice[j] = $event"
+        />
+      </div>
       <p class="muted">
         Личная заметка в картинку не входит. Выбор фраз не меняет ответы для
         общей статистики.

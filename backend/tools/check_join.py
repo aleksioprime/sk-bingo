@@ -14,8 +14,10 @@ with sync_playwright() as pw:
     host.get_by_label("Логин").fill("admin")
     host.get_by_label("Пароль").fill(os.environ["ADMIN_KEY"])
     host.get_by_role("button", name="Войти").click()
-    host.on("dialog", lambda d: d.accept())
     host.locator("li").filter(has_text="Пример").first.locator(".start").click()
+    host.locator("dialog[open], .qr").first.wait_for()
+    if host.get_by_role("dialog").is_visible():
+        host.get_by_role("dialog").get_by_role("button", name="Запустить сессию").click()
     host.wait_for_selector(".qr")
     number = host.locator(".join-code").inner_text()
     assert len(number) == 6 and number.isdigit()
@@ -44,8 +46,34 @@ with sync_playwright() as pw:
     guest.wait_for_selector(".row")
     assert guest.url == target
     assert guest.context.request.get(base + "/api/events").status == 401
-    print("Organizer login, projector, incorrect code, guest entry and QR target verified")
-    host.get_by_text("Завершить сессию", exact=True).click()
+    cells = host.locator(".board .row button")
+    assert cells.count() == guest.locator(".row button").count() == 20
+    assert cells.last.evaluate("b=>b.getBoundingClientRect().bottom<=innerHeight")
+    host.get_by_role("button", name="Увеличить QR-код").click()
+    host.locator(".entry .qr").wait_for()
+    host.get_by_text("← Всё поле").click()
+    guest.locator(".row button").first.click()
+    question = guest.locator(".box h3").inner_text()
+    cells.nth(12).click()
+    assert host.locator(".big").inner_text().startswith("13")
+    host.keyboard.press("Escape")
+    assert host.locator(".row .done").count() == 1
+    cells.nth(3).click()
+    host.get_by_text("← Всё поле").click()
+    assert host.locator(".row .done").count() == 2
+    assert guest.locator(".box h3").inner_text() == question
+    host.reload()
+    host.locator(".row .done").first.wait_for()
+    assert host.locator(".row .done").count() == 2
+    for width in [320, 375, 768, 1024, 1280]:
+        host.set_viewport_size({"width": width, "height": 720})
+        assert host.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    host.get_by_role("main").get_by_role("button", name="Завершить сессию").click()
+    host.get_by_role("dialog").get_by_text("Отмена").click()
+    assert host.locator(".join-code").inner_text() == number
+    print("QR, code entry, independent host board and participant, progress and layout verified")
+    host.get_by_role("main").get_by_role("button", name="Завершить сессию").click()
+    host.get_by_role("dialog").get_by_role("button", name="Завершить сессию").click()
     host.get_by_text("Сессия завершена", exact=True).wait_for()
     assert guest.context.request.post(base + "/api/join", data={"join_code": number}).status == 404
     browser.close()

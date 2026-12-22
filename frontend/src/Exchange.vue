@@ -148,6 +148,24 @@ async function preview(replace: boolean) {
   </details>
 </template>
 <style scoped>
+.exchange {
+  padding-block: 18px;
+}
+.exchange > summary {
+  padding: 4px 0;
+}
+.exchange > p {
+  margin: 16px 0;
+}
+.chips {
+  gap: 12px;
+}
+@media (max-width: 520px) {
+  .chips button {
+    width: 100%;
+  }
+}
+
 summary {
   font-weight: bold;
   cursor: pointer;

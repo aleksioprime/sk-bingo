@@ -25,7 +25,10 @@ with sync_playwright() as pw:
     page.wait_for_selector("#pic")
     assert page.locator("#pic").evaluate("img=>img.naturalWidth===1080 && img.naturalHeight===1920")
     page.locator("input[type=checkbox]").check()
-    page.locator("select").first.select_option(index=0)
+    choices = page.locator(".picker [role=combobox]:enabled")
+    if choices.count():
+        choices.first.click()
+        page.get_by_role("option").first.click()
     page.get_by_text("К отправке ответов").click()
     if "--submit" in sys.argv:
         with page.expect_request("**/vote") as sent:

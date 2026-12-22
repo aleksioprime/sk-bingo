@@ -20,7 +20,18 @@ with sync_playwright() as pw:
     page.get_by_text("Войти").click()
     page.get_by_label("Идентификатор нового шаблона").fill(code)
     page.get_by_role("button", name="Создать по шаблону репетиции").click()
-    page.locator("select").first.locator(f'option[value="{code}"]').wait_for(state="attached")
+    page.get_by_role("combobox", name="Шаблон бинго").filter(has_text=code).wait_for()
+    status = page.get_by_role("combobox", name="Статус шаблона")
+    status.click()
+    page.keyboard.press("End")
+    page.keyboard.press("Escape")
+    assert status.inner_text() == "Доступен для запуска"
+    status.click()
+    page.get_by_role("option", name="Запуск отключён").click()
+    assert status.inner_text() == "Запуск отключён"
+    status.press("Home")
+    page.keyboard.press("Enter")
+    assert status.inner_text() == "Доступен для запуска"
     edit = page.get_by_text("Редактировать вопросы и карточки")
     edit.click()
     page.wait_for_selector("aside img")
@@ -29,6 +40,12 @@ with sync_playwright() as pw:
     page.get_by_label("Свои варианты").check()
     page.get_by_label("Вариант 1", exact=True).last.fill("Пример ответа")
     page.get_by_label("Текст для карточки").first.fill("Строка для проверки")
+    exclude = page.get_by_role("combobox", name="Исключить из расчёта процентов")
+    exclude.click()
+    page.get_by_role("option", name="Учитывать все ответы").click()
+    assert exclude.inner_text() == "Учитывать все ответы"
+    page.get_by_role("link", name="Все бинго").click()
+    page.get_by_role("dialog").get_by_text("Отмена").click()
     page.get_by_text("Оформление и финал").click()
     page.get_by_label("Полугодие и год").fill("2027")
     page.get_by_text("Бонус 05", exact=True).click()
@@ -44,6 +61,7 @@ with sync_playwright() as pw:
     player.get_by_text("Пример ответа", exact=False).click()
     data = httpx.get(base + "/api/events/" + run).json()
     assert data["revision"] == 2 and data["labels"]["period"] == "2027"
+    assert data["R"][0]["excluded"][0] is None
     assert data["stories"][0][0] == "Строка для проверки"
     assert data["R"][0]["custom"][1] is None
     httpx.post(
