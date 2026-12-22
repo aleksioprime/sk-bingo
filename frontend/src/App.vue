@@ -71,6 +71,14 @@ const view = ref(
 const data = ref<Content>();
 const { stats, status, removed } = useLive(data);
 const error = ref("");
+const waiting = computed(
+  () =>
+    checking.value ||
+    (loginPage && !!user.value) ||
+    (catalog && !user.value && !error.value) ||
+    (!!user.value?.moderator_for && !admin && !settings && !profile),
+);
+const showProgress = ref(false);
 const inaccessible = ref(false);
 const unavailable = computed(() => removed.value || inaccessible.value);
 const portrait = ref(false);
@@ -154,12 +162,18 @@ if (restricted) {
   window.addEventListener("pageshow", (e) => {
     if (e.persisted) location.reload();
   });
+  const delay = window.setTimeout(() => (showProgress.value = true), 600);
+  onUnmounted(() => window.clearTimeout(delay));
   request<User>("/api/me")
     .then(signed)
     .catch((e) => {
       if (e.message !== "Войдите в учётную запись") error.value = e.message;
     })
-    .finally(() => (checking.value = false));
+    .finally(() => {
+      window.clearTimeout(delay);
+      showProgress.value = false;
+      checking.value = false;
+    });
 } else if (event) {
   loadEvent();
   document.addEventListener("visibilitychange", async () => {
@@ -178,7 +192,11 @@ if (restricted) {
   <main
     :class="{ fallback: unavailable, projector: screen && data && !removed }"
   >
-    <header ref="header" :class="{ pinned: data || (user && !screen) }">
+    <header
+      v-show="!waiting"
+      ref="header"
+      :class="{ pinned: data || (user && !screen) }"
+    >
       <a
         class="brand"
         :href="event && !screen && !data?.can_manage ? '/join' : '/'"
@@ -246,13 +264,13 @@ if (restricted) {
       <h1>Бинго</h1>
       <Join />
     </section>
-    <p
-      v-else-if="
-        checking || (loginPage && user) || (catalog && !user && !error)
-      "
-    >
-      Проверяем вход…
-    </p>
+    <template v-else-if="waiting">
+      <progress
+        v-if="showProgress"
+        class="opening"
+        aria-label="Загрузка страницы"
+      />
+    </template>
     <Account v-else-if="restricted && !user" @signed="signed" />
     <Profile
       v-else-if="profile && user"
@@ -311,7 +329,7 @@ if (restricted) {
     <img alt="" class="city" src="/city.webp" />
   </div>
   <img
-    v-else-if="!screen || !data || removed"
+    v-else-if="!waiting && (!screen || !data || removed)"
     alt=""
     class="city"
     src="/city.webp"
@@ -319,6 +337,14 @@ if (restricted) {
 </template>
 
 <style scoped>
+.opening {
+  position: fixed;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 4px;
+  border: none;
+  accent-color: var(--p);
+}
 .brand {
   display: flex;
   border-radius: 6px;
